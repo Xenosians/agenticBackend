@@ -26,9 +26,10 @@ defmodule ItsmBackend.ProxmoxActions do
   alias ItsmBackend.RuntimeConfig
 
   @power_actions ~w(start shutdown reboot force_stop)
-  # A restore and a container create make a new guest, so no source VMID is
-  # required; the AI asks Proxmox for a free one unless the owner named it.
-  @new_guest_actions ~w(create backup_restore)
+  # A restore, a container create and a database create make a new guest, so no
+  # source VMID is required; the AI asks Proxmox for a free one unless the owner
+  # named it.
+  @new_guest_actions ~w(create backup_restore database_create)
   @destructive ~w(delete snapshot_delete snapshot_rollback backup_restore)
   # What each dashboard change carries beyond the exact target. The AI's
   # trusted policy validates the values again; here only their shape is
@@ -47,10 +48,15 @@ defmodule ItsmBackend.ProxmoxActions do
       required: ~w(hostname template cores memory_mib disk_gib storage),
       optional: ~w(newid pool description)
     },
+    # The AI freezes the image, address, pool and plan; the owner names only these.
+    "database_create" => %{
+      required: ~w(engine version hostname),
+      optional: ~w(newid storage cores memory_mib disk_gib data_gib)
+    },
     "delete" => %{}
   }
   @actions @power_actions ++ Map.keys(@changes)
-  @integers ~w(cores memory_mib disk_gib grow_gib newid)
+  @integers ~w(cores memory_mib disk_gib data_gib grow_gib newid)
   @booleans ~w(on_boot full)
   @node ~r/\A[A-Za-z0-9][A-Za-z0-9_.-]{0,63}\z/
   @submission ~r/\A[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\z/
@@ -59,7 +65,7 @@ defmodule ItsmBackend.ProxmoxActions do
   @list_limit 50
   @receipt_fields ~w(observed_status expected_status upid task_exit_status verification_ok observed_at
                      changed retry_safe previous observed tags on_boot snapshot deleted new_backups
-                     storage previous_bytes new_bytes)
+                     storage previous_bytes new_bytes health engine address port template_pulled)
 
   @doc "Proposes one action; the same submission returns the same saved action."
   def propose(user, params) when is_map(params) do

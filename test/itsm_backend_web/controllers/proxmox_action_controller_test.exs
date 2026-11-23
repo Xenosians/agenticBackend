@@ -395,6 +395,100 @@ defmodule ItsmBackendWeb.ProxmoxActionControllerTest do
     assert response["status"] == "waiting_approval"
   end
 
+  # 23 Nov 2026: the AI catalog had proxmox_database_create but the dashboard could not propose it.
+  test "a database guest is proposed with only what the owner names and reports its health", %{
+    owner: owner
+  } do
+    Application.put_env(
+      :itsm_backend,
+      :proxmox_test_propose,
+      {:ok,
+       Map.merge(@proposal, %{
+         "tool" => "proxmox_database_create",
+         "action" => "database_create",
+         "vmid" => 993,
+         "new_vmid" => 993,
+         "type" => nil,
+         "name" => "db-orders",
+         "approval_text" =>
+           "Create database guest db-orders (LXC 993) on Proxmox node hummingbird from the official image."
+       })}
+    )
+
+    Application.put_env(
+      :itsm_backend,
+      :proxmox_test_approve,
+      {:ok,
+       put_in(@executed, ["result"], %{
+         "ok" => true,
+         "status" => "executed",
+         "node" => "hummingbird",
+         "vmid" => 993,
+         "type" => "lxc",
+         "name" => "db-orders",
+         "observed_status" => "running",
+         "health" => "accepting_connections",
+         "engine" => "postgresql",
+         "address" => "10.77.0.21",
+         "port" => 5432,
+         "tags" => "janus-db,db-postgresql",
+         "changed" => true,
+         "retry_safe" => false,
+         "verification_ok" => true,
+         "observed_at" => "2026-11-23T05:00:00+00:00"
+       })}
+    )
+
+    body =
+      Map.merge(propose_body(), %{
+        "action" => "database_create",
+        "vmid" => nil,
+        "engine" => "postgresql",
+        "version" => "17-alpine",
+        "hostname" => "db-orders"
+      })
+
+    created =
+      owner |> conn_for() |> post("/api/v1/proxmox/actions", body) |> json_response(201)
+
+    assert_received {:proxmox_propose, _, "hummingbird", nil, "database_create",
+                     %{
+                       "engine" => "postgresql",
+                       "version" => "17-alpine",
+                       "hostname" => "db-orders"
+                     }}
+
+    assert created["vmid"] == 993 and created["destructive"] == false
+
+    approved =
+      owner
+      |> conn_for()
+      |> post("/api/v1/proxmox/actions/#{created["action_id"]}/approve", %{})
+      |> json_response(200)
+
+    assert approved["status"] == "succeeded"
+    assert approved["health"] == "accepting_connections"
+    assert approved["address"] == "10.77.0.21" and approved["port"] == 5432
+
+    # A plan or a password is never forwarded (only the action's own fields are), and a non-text
+    # engine is refused outright.
+    for {extra, submission} <- [
+          {%{"plan" => %{"vmid" => 1}}, "6f1c2a4e-1b2c-4d3e-8f9a-0b1c2d3e4f61"},
+          {%{"password" => String.duplicate("x", 30)}, "6f1c2a4e-1b2c-4d3e-8f9a-0b1c2d3e4f62"}
+        ] do
+      forwarded = Map.merge(body, Map.put(extra, "submission_id", submission))
+      owner |> conn_for() |> post("/api/v1/proxmox/actions", forwarded) |> json_response(201)
+      assert_received {:proxmox_propose, _, "hummingbird", nil, "database_create", params}
+      assert Map.keys(params) |> Enum.sort() == ~w(engine hostname version)
+    end
+
+    refused =
+      Map.merge(body, %{"engine" => 5, "submission_id" => "6f1c2a4e-1b2c-4d3e-8f9a-0b1c2d3e4f63"})
+
+    assert owner |> conn_for() |> post("/api/v1/proxmox/actions", refused) |> json_response(422) ==
+             %{"error" => "invalid_proxmox_action"}
+  end
+
   defp propose_body do
     %{
       "node" => "hummingbird",
