@@ -48,6 +48,104 @@ defmodule ItsmBackend.Chats do
     end
   end
 
+  @page_default 50
+  @page_max 100
+  @page_query_max 200
+  @page_salt "chat list page"
+  @page_cursor_max_age 7 * 24 * 60 * 60
+
+  @doc """
+  One page of the sidebar's chat history (owner decision, 26 November 2026):
+  pinned first, newest first, `limit` rows (default #{@page_default}, at most
+  #{@page_max}). `query` keeps only titles containing it, as literal text,
+  across every chat on the server. Returns the rows and an opaque cursor for
+  the next page (`nil` on the last page). The cursor is signed and bound to the
+  owner and the filter, so it cannot continue another owner's list or another
+  filter's.
+  """
+  def page(user, params) when is_map(params) do
+    with {:ok, limit} <- page_limit(Map.get(params, "limit")),
+         {:ok, needle} <- page_query(Map.get(params, "q")),
+         {:ok, after_row} <- page_cursor(user, needle, Map.get(params, "cursor")),
+         {:ok, rows} <- SurrealStore.page_for_user(user["user_id"], limit, after_row, needle),
+         {:ok, working} <- SurrealStore.working_chat_ids(user["user_id"]),
+         {:ok, public} <- public_rows(rows, working) do
+      {shown, more} = Enum.split(public, limit)
+      next = if more != [] and shown != [], do: sign_cursor(user, needle, List.last(shown))
+      {:ok, %{chats: shown, next_cursor: next}}
+    end
+  end
+
+  defp page_limit(nil), do: {:ok, @page_default}
+
+  defp page_limit(value) when is_binary(value) do
+    case Integer.parse(value) do
+      {limit, ""} when limit >= 1 and limit <= @page_max -> {:ok, limit}
+      _ -> {:error, :invalid_chat_page}
+    end
+  end
+
+  defp page_limit(_), do: {:error, :invalid_chat_page}
+
+  defp page_query(nil), do: {:ok, nil}
+
+  defp page_query(value) when is_binary(value) do
+    query = String.trim(value)
+
+    cond do
+      query == "" -> {:ok, nil}
+      String.length(query) > @page_query_max -> {:error, :invalid_chat_page}
+      true -> {:ok, String.downcase(query)}
+    end
+  end
+
+  defp page_query(_), do: {:error, :invalid_chat_page}
+
+  defp page_cursor(_user, _needle, nil), do: {:ok, nil}
+
+  defp page_cursor(user, needle, cursor) when is_binary(cursor) do
+    case Phoenix.Token.verify(ItsmBackendWeb.Endpoint, @page_salt, cursor,
+           max_age: @page_cursor_max_age
+         ) do
+      {:ok, %{"u" => owner, "q" => ^needle, "p" => pinned, "t" => updated_at, "i" => chat_id}}
+      when is_boolean(pinned) and is_binary(updated_at) and is_binary(chat_id) ->
+        if owner == user["user_id"] and match?({:ok, _, _}, DateTime.from_iso8601(updated_at)),
+          do: {:ok, {pinned, updated_at, chat_id}},
+          else: {:error, :invalid_chat_page}
+
+      _ ->
+        {:error, :invalid_chat_page}
+    end
+  end
+
+  defp page_cursor(_user, _needle, _cursor), do: {:error, :invalid_chat_page}
+
+  defp sign_cursor(user, needle, row) do
+    Phoenix.Token.sign(ItsmBackendWeb.Endpoint, @page_salt, %{
+      "u" => user["user_id"],
+      "q" => needle,
+      "p" => row["pinned"] == true,
+      "t" => row["updated_at"],
+      "i" => row["chat_id"]
+    })
+  end
+
+  defp public_rows(rows, working) do
+    Enum.reduce_while(rows, {:ok, []}, fn chat, {:ok, acc} ->
+      case public_chat(chat) do
+        {:ok, row} ->
+          {:cont, {:ok, [Map.put(row, "working", MapSet.member?(working, row["chat_id"])) | acc]}}
+
+        error ->
+          {:halt, error}
+      end
+    end)
+    |> case do
+      {:ok, rows} -> {:ok, Enum.reverse(rows)}
+      error -> error
+    end
+  end
+
   @doc "Updates only the authenticated owner's active thread presentation settings."
   def update(user, chat_id, attrs) do
     with {:ok, changes} <- validate_changes(attrs),

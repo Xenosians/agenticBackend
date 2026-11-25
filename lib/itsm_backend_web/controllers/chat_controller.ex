@@ -7,7 +7,7 @@ defmodule ItsmBackendWeb.ChatController do
     optional_body: ["title"]
   )
 
-  request_contract(:index, [])
+  request_contract(:index, optional_query: ["limit", "cursor", "q"])
   request_contract(:show, [])
   request_contract(:update, optional_body: ["title", "pinned"])
 
@@ -40,19 +40,40 @@ defmodule ItsmBackendWeb.ChatController do
     end
   end
 
-  def index(conn, _params) do
+  # With any of limit, cursor or q the list is read a page at a time (the
+  # sidebar's history); without them it is the whole list, as before.
+  def index(conn, params) do
     case AuthRequest.require_authenticated(conn) do
       {:ok, conn, ctx} ->
-        case Chats.list(ctx.user) do
-          {:ok, chats} ->
-            json(conn, %{chats: chats})
-
-          {:error, _} ->
-            conn |> put_status(:internal_server_error) |> json(%{error: "chat_lookup_failed"})
-        end
+        if Enum.any?(["limit", "cursor", "q"], &Map.has_key?(params, &1)),
+          do: index_page(conn, ctx, params),
+          else: index_all(conn, ctx)
 
       {:error, conn} ->
         conn
+    end
+  end
+
+  defp index_all(conn, ctx) do
+    case Chats.list(ctx.user) do
+      {:ok, chats} ->
+        json(conn, %{chats: chats})
+
+      {:error, _} ->
+        conn |> put_status(:internal_server_error) |> json(%{error: "chat_lookup_failed"})
+    end
+  end
+
+  defp index_page(conn, ctx, params) do
+    case Chats.page(ctx.user, params) do
+      {:ok, page} ->
+        json(conn, page)
+
+      {:error, :invalid_chat_page} ->
+        conn |> put_status(:bad_request) |> json(%{error: "invalid_chat_page"})
+
+      {:error, _} ->
+        conn |> put_status(:internal_server_error) |> json(%{error: "chat_lookup_failed"})
     end
   end
 

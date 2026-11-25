@@ -89,7 +89,7 @@ Development defaults to `http://127.0.0.1:4000`. Health is available at `/api/he
 | Surface | Routes |
 | --- | --- |
 | Identity and sessions | `/api/v1/auth/*` |
-| Chats | `/api/v1/chats`, `/api/v1/chats/search`, `PATCH /api/v1/chats/:id` (title/pinned), `/api/v1/chats/:id/history` |
+| Chats | `/api/v1/chats` (all; with `limit`/`cursor`/`q`: one page, pinned then newest, `next_cursor`), `/api/v1/chats/search`, `PATCH /api/v1/chats/:id` (title/pinned), `/api/v1/chats/:id/history` |
 | Job creation | `POST /api/v1/jobs` |
 | Current job/history reads and decisions | `/api/v2/jobs/:id`, `/api/v2/jobs/:id/approve`, `/api/v2/jobs/:id/reject`, `/api/v2/jobs/:id/cancel`, `/api/v2/chats/:id/history` |
 | One-time temporary password reveal (owner, password confirmation, CSRF) | `POST /api/v2/jobs/:job_id/credentials/:credential_id/reveal` |

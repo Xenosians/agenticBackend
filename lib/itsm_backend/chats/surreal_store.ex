@@ -43,6 +43,58 @@ defmodule ItsmBackend.Chats.SurrealStore do
   end
 
   @doc """
+  One page of the owner's active chats: pinned first, then newest first, ties
+  broken by identity. `last_row` is the last row of the previous page
+  (`{pinned, updated_at, chat_id}`), so rows that move between reads are neither
+  repeated nor reordered. `needle` (lowercase) keeps only titles containing it
+  as literal text. One row more than `limit` is read to tell whether a next page exists.
+
+  Legacy rows have no `pinned` field, and SurrealDB sorts NONE after `false`, so
+  the order uses `pinned = true` (`page_pinned`): a legacy row is ordered by its
+  date among the unpinned ones, as the list shows it.
+  """
+  def page_for_user(user_id, limit, last_row, needle) do
+    {cursor_clause, cursor_params} = page_after(last_row)
+    filter = if needle, do: "AND string::contains(string::lowercase(title), $needle)", else: ""
+
+    statement = """
+    SELECT *, pinned = true AS page_pinned FROM chat
+    WHERE user_id = $user_id AND archived_at = $archived_at #{filter} #{cursor_clause}
+    ORDER BY page_pinned DESC, updated_at DESC, chat_id DESC
+    LIMIT $limit;
+    """
+
+    params =
+      %{"user_id" => user_id, "archived_at" => nil, "limit" => limit + 1}
+      |> Map.merge(cursor_params)
+      |> then(&if needle, do: Map.put(&1, "needle", needle), else: &1)
+
+    with {:ok, results} <- Surreal.query(statement, params),
+         {:ok, rows} <- rows(results) do
+      {:ok, Enum.map(rows || [], &Map.delete(&1, "page_pinned"))}
+    end
+  end
+
+  # A legacy row without `pinned` sorts with the unpinned ones (the list reads it as false).
+  defp page_after(nil), do: {"", %{}}
+
+  defp page_after({true, updated_at, chat_id}) do
+    {"""
+     AND (pinned != true
+       OR updated_at < $after_updated
+       OR (updated_at = $after_updated AND chat_id < $after_id))
+     """, %{"after_updated" => Surreal.datetime(updated_at), "after_id" => chat_id}}
+  end
+
+  defp page_after({false, updated_at, chat_id}) do
+    {"""
+     AND pinned != true
+     AND (updated_at < $after_updated
+       OR (updated_at = $after_updated AND chat_id < $after_id))
+     """, %{"after_updated" => Surreal.datetime(updated_at), "after_id" => chat_id}}
+  end
+
+  @doc """
   The owner's chats that have a turn still in progress: queued, running or
   waiting for the owner's approval.
   """
