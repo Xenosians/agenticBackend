@@ -48,10 +48,12 @@ defmodule ItsmBackend.ProxmoxActions do
       required: ~w(hostname template cores memory_mib disk_gib storage),
       optional: ~w(newid pool description)
     },
-    # The AI freezes the image, address, pool and plan; the owner names only these.
+    # The AI freezes the image, address, pool and plan; the owner names only these. A hostname
+    # left out is named by the AI's trusted policy (db-<engine>-<major version>) and shown in
+    # the approval.
     "database_create" => %{
-      required: ~w(engine version hostname),
-      optional: ~w(newid storage cores memory_mib disk_gib data_gib)
+      required: ~w(engine version),
+      optional: ~w(hostname newid storage cores memory_mib disk_gib data_gib)
     },
     "delete" => %{}
   }

@@ -489,6 +489,54 @@ defmodule ItsmBackendWeb.ProxmoxActionControllerTest do
              %{"error" => "invalid_proxmox_action"}
   end
 
+  # 1 Dec 2026 (context bridging): a hostname the owner leaves out is named by the AI's trusted policy
+  # (db-<engine>-<major version>) and shown in the approval, so the dashboard forwards the proposal
+  # without one instead of refusing it.
+  test "a database guest may be proposed without a hostname", %{owner: owner} do
+    Application.put_env(
+      :itsm_backend,
+      :proxmox_test_propose,
+      {:ok,
+       Map.merge(@proposal, %{
+         "tool" => "proxmox_database_create",
+         "action" => "database_create",
+         "vmid" => 993,
+         "new_vmid" => 993,
+         "type" => nil,
+         "name" => "db-postgresql-17",
+         "approval_text" =>
+           "Create database guest db-postgresql-17 (LXC 993) on Proxmox node hummingbird from the official image."
+       })}
+    )
+
+    body =
+      Map.merge(propose_body(), %{
+        "action" => "database_create",
+        "vmid" => nil,
+        "engine" => "postgresql",
+        "version" => "17-alpine",
+        "submission_id" => "6f1c2a4e-1b2c-4d3e-8f9a-0b1c2d3e4f64"
+      })
+
+    created =
+      owner |> conn_for() |> post("/api/v1/proxmox/actions", body) |> json_response(201)
+
+    assert_received {:proxmox_propose, _, "hummingbird", nil, "database_create", params}
+    assert params == %{"engine" => "postgresql", "version" => "17-alpine"}
+    assert created["name"] == "db-postgresql-17"
+
+    # The engine and the version stay required.
+    for {missing, submission} <- [
+          {"engine", "6f1c2a4e-1b2c-4d3e-8f9a-0b1c2d3e4f65"},
+          {"version", "6f1c2a4e-1b2c-4d3e-8f9a-0b1c2d3e4f66"}
+        ] do
+      refused = body |> Map.delete(missing) |> Map.put("submission_id", submission)
+
+      assert owner |> conn_for() |> post("/api/v1/proxmox/actions", refused) |> json_response(422) ==
+               %{"error" => "invalid_proxmox_action"}
+    end
+  end
+
   defp propose_body do
     %{
       "node" => "hummingbird",
