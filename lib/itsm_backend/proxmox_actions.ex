@@ -92,12 +92,42 @@ defmodule ItsmBackend.ProxmoxActions do
 
   def propose(_user, _params), do: {:error, :invalid_proxmox_action}
 
-  @doc "The owner's recent actions, newest first."
+  @doc """
+  The owner's recent actions, newest first.
+
+  An action recorded `outcome_unknown` (the approval call ended before the change
+  did: a multi-minute image download outlives the 300 s wait) is settled here from
+  the AI's durable record of that approval: one read per listed action, never a
+  decision and never a re-run. An answer that still is not final, or no answer,
+  leaves the action as it was.
+  """
   def list(user) do
     with {:ok, actions} <- SurrealStore.list_for_user(user["user_id"], @list_limit) do
-      {:ok, Enum.map(actions, &public/1)}
+      {:ok, Enum.map(actions, &(&1 |> settle_unknown() |> public()))}
     end
   end
+
+  defp settle_unknown(%{"status" => "outcome_unknown", "approval_id" => approval_id} = action)
+       when is_binary(approval_id) do
+    client = RuntimeConfig.ai_client!()
+
+    with true <- function_exported?(client, :approval_outcome, 1),
+         {:ok, %{"execution_status" => final} = answer} when final in ["succeeded", "failed"] <-
+           client.approval_outcome(approval_id),
+         {status, receipt, error} when status in ["succeeded", "failed"] <-
+           outcome(:approve, {:ok, answer}),
+         {:ok, stored} <-
+           SurrealStore.transition(action["action_id"], "outcome_unknown", status, %{
+             "receipt" => receipt,
+             "error" => error
+           }) do
+      stored
+    else
+      _ -> action
+    end
+  end
+
+  defp settle_unknown(action), do: action
 
   @doc "Approves the owner's pending action once and records its receipt."
   def approve(user, action_id, confirm_name \\ nil),

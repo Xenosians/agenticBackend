@@ -191,6 +191,25 @@ defmodule ItsmBackend.AIClient.HTTP do
     end
   end
 
+  # One read of an already decided approval's durable outcome; the AI never
+  # decides or runs anything for it.
+  @impl true
+  def approval_outcome(approval_id) do
+    config =
+      RuntimeConfig.ai_service!()
+
+    case Req.get(
+           "#{config.base_url}/v1/approvals/#{URI.encode_www_form(approval_id)}",
+           headers: [{"x-internal-token", RuntimeConfig.internal_job_token!()}],
+           receive_timeout: config.health_timeout_ms,
+           retry: false
+         ) do
+      {:ok, %{status: status, body: body}} when status in 200..299 -> {:ok, body}
+      {:ok, %{status: status, body: body}} -> {:error, {:ai_service_error, status, body}}
+      {:error, reason} -> {:error, {:request_failed, reason}}
+    end
+  end
+
   # ------------------------------------------------------------
   # Cancel
   #

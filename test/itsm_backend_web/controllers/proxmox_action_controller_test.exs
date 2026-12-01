@@ -72,6 +72,7 @@ defmodule ItsmBackendWeb.ProxmoxActionControllerTest do
       :proxmox_test_propose,
       :proxmox_test_approve,
       :proxmox_test_reject,
+      :proxmox_test_outcome,
       :proxmox_test_listener
     ]
 
@@ -183,6 +184,143 @@ defmodule ItsmBackendWeb.ProxmoxActionControllerTest do
     second = owner |> conn_for() |> post(path, %{}) |> json_response(202)
     assert second["status"] == "outcome_unknown"
     refute_received {:ai_approval_decision, :approve, _, _}
+  end
+
+  # Live, 1 Dec 2026: an approved 0.6 GB image download took ~5.5 minutes; the approval call waits 300 s, so
+  # the action stayed "outcome_unknown" although the AI finished and verified it. Listing the actions now
+  # reads that durable outcome from the AI (a read that never runs anything) and records it.
+  test "an unknown outcome is settled from the AI's durable record when the owner lists actions",
+       %{owner: owner} do
+    Application.put_env(
+      :itsm_backend,
+      :proxmox_test_approve,
+      {:error, {:request_failed, :timeout}}
+    )
+
+    Application.put_env(
+      :itsm_backend,
+      :proxmox_test_outcome,
+      {:ok, Map.put(@executed, "replayed", true)}
+    )
+
+    created =
+      owner |> conn_for() |> post("/api/v1/proxmox/actions", propose_body()) |> json_response(201)
+
+    path = "/api/v1/proxmox/actions/#{created["action_id"]}/approve"
+
+    assert (owner |> conn_for() |> post(path, %{}) |> json_response(202))["status"] ==
+             "outcome_unknown"
+
+    assert_received {:ai_approval_decision, :approve, "a1b2c3d4", nil}
+
+    [listed] =
+      owner
+      |> conn_for()
+      |> get("/api/v1/proxmox/actions")
+      |> json_response(200)
+      |> Map.fetch!("actions")
+
+    assert_received {:ai_approval_outcome, "a1b2c3d4"}
+    assert listed["status"] == "succeeded"
+    assert listed["verification_ok"] == true and listed["upid"] =~ "UPID:hummingbird:"
+    assert listed["error"] == nil
+
+    # Settled once: a later list does not ask again, and nothing was ever re-sent.
+    [again] =
+      owner
+      |> conn_for()
+      |> get("/api/v1/proxmox/actions")
+      |> json_response(200)
+      |> Map.fetch!("actions")
+
+    assert again["status"] == "succeeded"
+    refute_received {:ai_approval_outcome, _}
+    refute_received {:ai_approval_decision, _, _, _}
+  end
+
+  test "an outcome the AI still cannot confirm stays unknown, and a failure is recorded as failed",
+       %{owner: owner} do
+    Application.put_env(
+      :itsm_backend,
+      :proxmox_test_approve,
+      {:error, {:request_failed, :timeout}}
+    )
+
+    created =
+      owner |> conn_for() |> post("/api/v1/proxmox/actions", propose_body()) |> json_response(201)
+
+    owner |> conn_for() |> post("/api/v1/proxmox/actions/#{created["action_id"]}/approve", %{})
+    assert_received {:ai_approval_decision, :approve, "a1b2c3d4", nil}
+
+    unresolved = %{
+      @executed
+      | "execution_status" => "unresolved",
+        "approval_status" => "executing",
+        "result" => nil,
+        "error" => "Approved action outcome is unresolved."
+    }
+
+    Application.put_env(:itsm_backend, :proxmox_test_outcome, {:ok, unresolved})
+
+    [still] =
+      owner
+      |> conn_for()
+      |> get("/api/v1/proxmox/actions")
+      |> json_response(200)
+      |> Map.fetch!("actions")
+
+    assert still["status"] == "outcome_unknown"
+
+    failed = %{
+      @executed
+      | "execution_status" => "failed",
+        "approval_status" => "failed",
+        "result" => %{
+          "ok" => false,
+          "status" => "failed",
+          "error" => "Proxmox task ended with: no space"
+        }
+    }
+
+    Application.put_env(:itsm_backend, :proxmox_test_outcome, {:ok, failed})
+
+    [done] =
+      owner
+      |> conn_for()
+      |> get("/api/v1/proxmox/actions")
+      |> json_response(200)
+      |> Map.fetch!("actions")
+
+    assert done["status"] == "failed" and done["error"] =~ "no space"
+    refute_received {:ai_approval_decision, :approve, _, _}
+  end
+
+  test "an unreachable AI leaves the unknown outcome as it is", %{owner: owner} do
+    Application.put_env(
+      :itsm_backend,
+      :proxmox_test_approve,
+      {:error, {:request_failed, :timeout}}
+    )
+
+    Application.put_env(
+      :itsm_backend,
+      :proxmox_test_outcome,
+      {:error, {:request_failed, :econnrefused}}
+    )
+
+    created =
+      owner |> conn_for() |> post("/api/v1/proxmox/actions", propose_body()) |> json_response(201)
+
+    owner |> conn_for() |> post("/api/v1/proxmox/actions/#{created["action_id"]}/approve", %{})
+
+    [listed] =
+      owner
+      |> conn_for()
+      |> get("/api/v1/proxmox/actions")
+      |> json_response(200)
+      |> Map.fetch!("actions")
+
+    assert listed["status"] == "outcome_unknown"
   end
 
   test "rejecting closes the proposal without running it", %{owner: owner} do

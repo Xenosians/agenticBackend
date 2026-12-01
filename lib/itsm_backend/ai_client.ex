@@ -82,6 +82,15 @@ defmodule ItsmBackend.AIClient do
               {:ok, map()}
               | {:error, term()}
 
+  # Reads the durable outcome of an approval the AI already decided (never decides,
+  # claims or runs anything): how an action recorded `outcome_unknown` because a long
+  # change outlived the approval call is settled later (1 December 2026).
+  @callback approval_outcome(approval_id :: String.t()) ::
+              {:ok, map()}
+              | {:error, term()}
+
+  @optional_callbacks approval_outcome: 1
+
   @callback health() ::
               {:ok, map()}
               | {:error, term()}

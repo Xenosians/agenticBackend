@@ -44,6 +44,12 @@ defmodule ItsmBackendWeb.ProxmoxActionTestClient do
     answer(:proxmox_test_reject, {:error, :unsupported_request})
   end
 
+  @impl true
+  def approval_outcome(approval_id) do
+    notify({:ai_approval_outcome, approval_id})
+    answer(:proxmox_test_outcome, {:error, :unsupported_request})
+  end
+
   defp notify(message) do
     case Application.get_env(:itsm_backend, :proxmox_test_listener) do
       pid when is_pid(pid) -> send(pid, message)
