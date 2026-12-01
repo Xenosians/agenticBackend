@@ -537,6 +537,94 @@ defmodule ItsmBackendWeb.ProxmoxActionControllerTest do
     end
   end
 
+  # 1 Dec 2026 (owner: VM profiles from official images): the dashboard proposes a profile VM with only its
+  # profile (the AI freezes VMID, name, address and plan) and an image download for the node itself.
+  test "a profile VM is proposed with only its profile", %{owner: owner} do
+    Application.put_env(
+      :itsm_backend,
+      :proxmox_test_propose,
+      {:ok,
+       Map.merge(@proposal, %{
+         "tool" => "proxmox_vm_create",
+         "action" => "vm_create",
+         "vmid" => 101,
+         "new_vmid" => 101,
+         "type" => nil,
+         "name" => "janus-network-dash",
+         "approval_text" => "Create VM 101 (janus-network-dash) on Proxmox node hummingbird."
+       })}
+    )
+
+    body =
+      Map.merge(propose_body(), %{
+        "action" => "vm_create",
+        "vmid" => nil,
+        "profile" => "network-dash",
+        "plan" => %{"vmid" => 1},
+        "address" => "10.77.0.120",
+        "submission_id" => "6f1c2a4e-1b2c-4d3e-8f9a-0b1c2d3e4f71"
+      })
+
+    created =
+      owner |> conn_for() |> post("/api/v1/proxmox/actions", body) |> json_response(201)
+
+    assert_received {:proxmox_propose, _, "hummingbird", nil, "vm_create", params}
+    assert params == %{"profile" => "network-dash"}
+    assert created["vmid"] == 101 and created["name"] == "janus-network-dash"
+
+    refused =
+      body
+      |> Map.delete("profile")
+      |> Map.put("submission_id", "6f1c2a4e-1b2c-4d3e-8f9a-0b1c2d3e4f72")
+
+    assert owner |> conn_for() |> post("/api/v1/proxmox/actions", refused) |> json_response(422) ==
+             %{"error" => "invalid_proxmox_action"}
+  end
+
+  test "an image download is proposed for the node, never for a guest", %{owner: owner} do
+    Application.put_env(
+      :itsm_backend,
+      :proxmox_test_propose,
+      {:ok,
+       Map.merge(@proposal, %{
+         "tool" => "proxmox_image_download",
+         "action" => "image_download",
+         "risk" => "low",
+         "vmid" => nil,
+         "type" => nil,
+         "name" => "opnsense-26.7",
+         "approval_text" =>
+           "Download the official Deciso (OPNsense) image OPNsense-26.7-dvd-amd64.iso."
+       })}
+    )
+
+    body =
+      Map.merge(propose_body(), %{
+        "action" => "image_download",
+        "vmid" => nil,
+        "image" => "opnsense-26.7",
+        "submission_id" => "6f1c2a4e-1b2c-4d3e-8f9a-0b1c2d3e4f73"
+      })
+
+    created =
+      owner |> conn_for() |> post("/api/v1/proxmox/actions", body) |> json_response(201)
+
+    assert_received {:proxmox_propose, _, "hummingbird", nil, "image_download",
+                     %{"image" => "opnsense-26.7"}}
+
+    assert created["vmid"] == nil and created["name"] == "opnsense-26.7"
+
+    for {extra, submission} <- [
+          {%{"vmid" => 990}, "6f1c2a4e-1b2c-4d3e-8f9a-0b1c2d3e4f74"},
+          {%{"image" => nil}, "6f1c2a4e-1b2c-4d3e-8f9a-0b1c2d3e4f75"}
+        ] do
+      refused = Map.merge(body, Map.put(extra, "submission_id", submission))
+
+      assert owner |> conn_for() |> post("/api/v1/proxmox/actions", refused) |> json_response(422) ==
+               %{"error" => "invalid_proxmox_action"}
+    end
+  end
+
   defp propose_body do
     %{
       "node" => "hummingbird",

@@ -26,10 +26,13 @@ defmodule ItsmBackend.ProxmoxActions do
   alias ItsmBackend.RuntimeConfig
 
   @power_actions ~w(start shutdown reboot force_stop)
-  # A restore, a container create and a database create make a new guest, so no
-  # source VMID is required; the AI asks Proxmox for a free one unless the owner
-  # named it.
-  @new_guest_actions ~w(create backup_restore database_create)
+  # A restore, a container create, a database create and a profile VM make a new
+  # guest, so no source VMID is required; the AI asks Proxmox for a free one
+  # unless the owner named it.
+  @new_guest_actions ~w(create backup_restore database_create vm_create)
+  # An image download changes the node's image storage, not a guest: it takes
+  # and returns no VMID (owner decisions 1 Dec 2026).
+  @node_actions ~w(image_download)
   @destructive ~w(delete snapshot_delete snapshot_rollback backup_restore)
   # What each dashboard change carries beyond the exact target. The AI's
   # trusted policy validates the values again; here only their shape is
@@ -55,6 +58,11 @@ defmodule ItsmBackend.ProxmoxActions do
       required: ~w(engine version),
       optional: ~w(hostname newid storage cores memory_mib disk_gib data_gib)
     },
+    # A profile VM (owner decisions 1 Dec 2026): the AI freezes the VMID, name, address and plan
+    # from a reviewed profile; the owner names the profile and, optionally, a name or VMID.
+    "vm_create" => %{required: ~w(profile), optional: ~w(name newid)},
+    # One image from the AI's pinned catalogue; the URL and checksum are never forwarded.
+    "image_download" => %{required: ~w(image)},
     "delete" => %{}
   }
   @actions @power_actions ++ Map.keys(@changes)
@@ -128,6 +136,9 @@ defmodule ItsmBackend.ProxmoxActions do
 
   # The AI answers with the guest it froze: the named one, or the guest the
   # change creates. Anything else is not the approved target.
+  defp target_matches?(%{"vmid" => nil}, %{action: action}) when action in @node_actions, do: true
+  defp target_matches?(_proposal, %{action: action}) when action in @node_actions, do: false
+
   defp target_matches?(proposal, input) do
     if is_nil(input.vmid),
       do: is_integer(proposal["vmid"]) and proposal["vmid"] >= 1,
@@ -369,6 +380,10 @@ defmodule ItsmBackend.ProxmoxActions do
   end
 
   defp target_vmid(action, nil) when action in @new_guest_actions, do: {:ok, nil}
+  defp target_vmid(action, nil) when action in @node_actions, do: {:ok, nil}
+
+  defp target_vmid(action, _vmid) when action in @node_actions,
+    do: {:error, :invalid_proxmox_action}
 
   defp target_vmid(_action, vmid) when is_integer(vmid) and vmid >= 1 and vmid <= 999_999_999,
     do: {:ok, vmid}
