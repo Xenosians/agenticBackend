@@ -21,7 +21,9 @@ defmodule ItsmBackend.Application do
           Phoenix.PubSub,
           name: ItsmBackend.PubSub
         },
-        ItsmBackend.Auth.SignInGuard
+        ItsmBackend.Auth.SignInGuard,
+        # Requests to the AI service: one connection per call (AIClient.Transport).
+        ItsmBackend.AIClient.Transport
       ] ++
         queue_worker_children() ++
         mail_outbox_worker_children() ++

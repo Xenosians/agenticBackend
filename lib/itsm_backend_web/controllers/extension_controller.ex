@@ -3,6 +3,7 @@ defmodule ItsmBackendWeb.ExtensionController do
   use ItsmBackendWeb.RequestContract
   alias ItsmBackendWeb.AuthRequest
   alias ItsmBackend.RuntimeConfig
+  alias ItsmBackend.AIClient.Transport
 
   request_contract(:index, [])
   request_contract(:command, required_body: ["action", "payload"])
@@ -20,7 +21,7 @@ defmodule ItsmBackendWeb.ExtensionController do
       {:ok, conn, ctx} ->
         config = RuntimeConfig.ai_service!()
         # Identity is derived exclusively from the authenticated Phoenix session.
-        case Req.post("#{config.base_url}/internal/v1/extensions",
+        case Transport.post("#{config.base_url}/internal/v1/extensions",
                headers: [{"x-internal-token", RuntimeConfig.internal_job_token!()}],
                json: %{owner: ctx.user["user_id"], action: action, payload: payload},
                retry: false,

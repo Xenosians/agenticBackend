@@ -10,6 +10,7 @@ defmodule ItsmBackend.SubmissionIntents do
   alias ItsmBackend.{Chats, Jobs, RuntimeConfig, Surreal, Workflows}
   alias ItsmBackend.Jobs.{Job, PublicContract}
   alias ItsmBackend.Learning.PublicContract, as: LearningContract
+  alias ItsmBackend.AIClient.Transport
 
   @table "submission_intent"
   @id ~r/\A[0-9a-f]{32}\z/
@@ -177,7 +178,7 @@ defmodule ItsmBackend.SubmissionIntents do
   defp accepted_receipt(user, %{"kind" => "learning", "request" => request}) do
     config = RuntimeConfig.ai_service!()
 
-    case Req.post("#{config.base_url}/internal/v1/learning/runs/resolve",
+    case Transport.post("#{config.base_url}/internal/v1/learning/runs/resolve",
            headers: [{"x-internal-token", RuntimeConfig.internal_job_token!()}],
            json: %{owner: user["user_id"], submission_id: request["submission_id"]},
            retry: false,

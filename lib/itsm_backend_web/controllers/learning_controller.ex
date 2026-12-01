@@ -17,6 +17,7 @@ defmodule ItsmBackendWeb.LearningController do
   alias ItsmBackend.RuntimeConfig
   alias ItsmBackend.Learning.PublicContract
   alias ItsmBackendWeb.{AuthRequest, PublicError}
+  alias ItsmBackend.AIClient.Transport
 
   @selection_fields ~w(method role tuning model_id dataset_id dataset_sha256)
   @selection_keys Enum.sort(@selection_fields)
@@ -180,7 +181,7 @@ defmodule ItsmBackendWeb.LearningController do
   defp forward(conn, path, body) do
     config = RuntimeConfig.ai_service!()
 
-    case Req.post("#{config.base_url}#{path}",
+    case Transport.post("#{config.base_url}#{path}",
            headers: [{"x-internal-token", RuntimeConfig.internal_job_token!()}],
            json: body,
            retry: false,

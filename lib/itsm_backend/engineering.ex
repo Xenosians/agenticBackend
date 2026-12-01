@@ -10,6 +10,7 @@ defmodule ItsmBackend.Engineering do
 
   alias ItsmBackend.Engineering.PublicContract
   alias ItsmBackend.RuntimeConfig
+  alias ItsmBackend.AIClient.Transport
 
   @drift_path "/internal/v1/engineering/topology/drift"
   @netlist_path "/internal/v1/engineering/netlist"
@@ -44,7 +45,7 @@ defmodule ItsmBackend.Engineering do
   defp forward(path, body, params) do
     config = RuntimeConfig.ai_service!()
 
-    case Req.post("#{config.base_url}#{path}",
+    case Transport.post("#{config.base_url}#{path}",
            headers: [{"x-internal-token", RuntimeConfig.internal_job_token!()}],
            params: params,
            json: body,

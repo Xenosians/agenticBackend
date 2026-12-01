@@ -3,6 +3,7 @@ defmodule ItsmBackend.AIClient.HTTP do
 
   alias ItsmBackend.AIClient.JobContract
   alias ItsmBackend.RuntimeConfig
+  alias ItsmBackend.AIClient.Transport
 
   # ------------------------------------------------------------
   # Transitional synchronous execution
@@ -16,7 +17,7 @@ defmodule ItsmBackend.AIClient.HTTP do
     config =
       RuntimeConfig.ai_service!()
 
-    case Req.post(
+    case Transport.post(
            "#{config.base_url}/v1/agent/run",
            headers: [{"x-internal-token", RuntimeConfig.internal_job_token!()}],
            json: %{
@@ -90,7 +91,7 @@ defmodule ItsmBackend.AIClient.HTTP do
     config =
       RuntimeConfig.ai_service!()
 
-    case Req.post(
+    case Transport.post(
            "#{config.base_url}/v1/jobs/execute",
            headers: [{"x-internal-token", RuntimeConfig.internal_job_token!()}],
            json: payload,
@@ -162,7 +163,7 @@ defmodule ItsmBackend.AIClient.HTTP do
     body =
       if is_binary(confirm_name), do: [json: %{confirm_name: confirm_name}], else: []
 
-    case Req.post(
+    case Transport.post(
            "#{config.base_url}/v1/approvals/#{URI.encode_www_form(approval_id)}/#{decision}",
            [
              headers: [{"x-internal-token", RuntimeConfig.internal_job_token!()}],
@@ -198,7 +199,7 @@ defmodule ItsmBackend.AIClient.HTTP do
     config =
       RuntimeConfig.ai_service!()
 
-    case Req.get(
+    case Transport.get(
            "#{config.base_url}/v1/approvals/#{URI.encode_www_form(approval_id)}",
            headers: [{"x-internal-token", RuntimeConfig.internal_job_token!()}],
            receive_timeout: config.health_timeout_ms,
@@ -221,7 +222,7 @@ defmodule ItsmBackend.AIClient.HTTP do
   def cancel_job(job_id, attempt) do
     config = RuntimeConfig.ai_service!()
 
-    case Req.post(
+    case Transport.post(
            "#{config.base_url}/v1/jobs/#{URI.encode_www_form(job_id)}/cancel",
            headers: [{"x-internal-token", RuntimeConfig.internal_job_token!()}],
            json: %{attempt: attempt},
@@ -248,7 +249,7 @@ defmodule ItsmBackend.AIClient.HTTP do
   def integrations do
     config = RuntimeConfig.ai_service!()
 
-    case Req.get(
+    case Transport.get(
            "#{config.base_url}/v1/integrations",
            receive_timeout: config.health_timeout_ms,
            retry: false
@@ -268,7 +269,7 @@ defmodule ItsmBackend.AIClient.HTTP do
   def proxmox_overview(owner) do
     config = RuntimeConfig.ai_service!()
 
-    case Req.get(
+    case Transport.get(
            "#{config.base_url}/internal/v1/proxmox/overview",
            headers: [{"x-internal-token", RuntimeConfig.internal_job_token!()}],
            params: [owner: owner],
@@ -285,7 +286,7 @@ defmodule ItsmBackend.AIClient.HTTP do
   def proxmox_health(owner) do
     config = RuntimeConfig.ai_service!()
 
-    case Req.get(
+    case Transport.get(
            "#{config.base_url}/internal/v1/proxmox/health",
            headers: [{"x-internal-token", RuntimeConfig.internal_job_token!()}],
            params: [owner: owner],
@@ -302,7 +303,7 @@ defmodule ItsmBackend.AIClient.HTTP do
   def tailnet_overview(owner) do
     config = RuntimeConfig.ai_service!()
 
-    case Req.get(
+    case Transport.get(
            "#{config.base_url}/internal/v1/tailnet/overview",
            headers: [{"x-internal-token", RuntimeConfig.internal_job_token!()}],
            params: [owner: owner],
@@ -321,7 +322,7 @@ defmodule ItsmBackend.AIClient.HTTP do
 
     # Proposing only reads the guest and records a pending approval, so one
     # bounded attempt is enough; nothing is retried.
-    case Req.post(
+    case Transport.post(
            "#{config.base_url}/internal/v1/proxmox/actions/propose",
            headers: [{"x-internal-token", RuntimeConfig.internal_job_token!()}],
            json: Map.put(proposal, :owner, owner),
@@ -343,7 +344,7 @@ defmodule ItsmBackend.AIClient.HTTP do
     config =
       RuntimeConfig.ai_service!()
 
-    case Req.get(
+    case Transport.get(
            "#{config.base_url}/health",
            receive_timeout: config.health_timeout_ms,
            retry: false
@@ -378,7 +379,7 @@ defmodule ItsmBackend.AIClient.HTTP do
     config =
       RuntimeConfig.ai_service!()
 
-    case Req.get(
+    case Transport.get(
            "#{config.base_url}/ready",
            receive_timeout: config.ready_timeout_ms,
            retry: false
