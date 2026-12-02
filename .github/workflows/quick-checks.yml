@@ -1,0 +1,63 @@
+name: quick-checks
+
+# Owner decision 2 Dec 2026 (answer 3): GitHub Actions runs the quick checks on every push and pull request;
+# the ci-build VM (Proxmox VM 102) runs the full suite against the live stack. This lane is `mix precommit`
+# against a throwaway in-memory SurrealDB service container. Its credentials are fixtures for that
+# container only (bound to the runner, gone when the job ends); no repository secret is used.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quick-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  precommit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      MIX_ENV: test
+      SURREALDB_URL: http://127.0.0.1:8001
+      SURREALDB_NAMESPACE: ci
+      SURREALDB_DATABASE: ci_unused
+      SURREALDB_TEST_DATABASE: ci_tests
+      SURREALDB_USERNAME: ci_root
+      SURREALDB_PASSWORD: ci-fixture-only
+      ITSM_INTERNAL_JOB_TOKEN: ci-fixture-only-not-a-real-token
+      QUEUE_WORKER_ENABLED: "false"
+      MAIL_OUTBOX_ENABLED: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - name: SurrealDB (in memory, fixture credentials)
+        run: |
+          docker rm -f surreal-ci >/dev/null 2>&1 || true
+          docker run -d --name surreal-ci -p 127.0.0.1:8001:8000 surrealdb/surrealdb:v3.2.4 \
+            start --user "$SURREALDB_USERNAME" --pass "$SURREALDB_PASSWORD" memory
+          for _ in $(seq 1 30); do
+            curl -sf -m 2 http://127.0.0.1:8001/health >/dev/null && break
+            sleep 1
+          done
+          curl -sf -m 2 http://127.0.0.1:8001/health
+      - uses: erlef/setup-beam@v1
+        with:
+          otp-version: "29"
+          elixir-version: "1.20.3"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            deps
+            _build
+          key: mix-${{ runner.os }}-${{ hashFiles('mix.lock') }}
+      - name: Dependencies
+        run: mix deps.get
+      - name: mix precommit (compile --warnings-as-errors, unused deps, format, test)
+        run: |
+          mix precommit
+          git diff --exit-code
