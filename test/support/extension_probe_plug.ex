@@ -25,6 +25,31 @@ defmodule ItsmBackendWeb.ExtensionProbePlug do
           })
         )
 
+      %{"action" => "model", "payload" => %{"name" => "refuse-field"}} ->
+        # A refused model save names the form field to fix; an unsafe field name is never forwarded.
+        conn
+        |> put_resp_content_type("application/json")
+        |> send_resp(
+          422,
+          Jason.encode!(%{
+            detail: %{
+              code: "model_harness_identifier",
+              field: "model",
+              message: "OpenCode and Pi need the model as provider/model."
+            }
+          })
+        )
+
+      %{"action" => "model", "payload" => %{"name" => "refuse-unsafe-field"}} ->
+        conn
+        |> put_resp_content_type("application/json")
+        |> send_resp(
+          422,
+          Jason.encode!(%{
+            detail: %{code: "model_endpoint", field: "<script>alert(1)</script>", message: "m"}
+          })
+        )
+
       _ ->
         conn
         |> put_resp_content_type("application/json")

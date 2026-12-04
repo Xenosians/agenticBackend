@@ -105,4 +105,28 @@ defmodule ItsmBackendWeb.ExtensionControllerTest do
     assert Map.keys(refusal["detail"]) |> Enum.sort() == ["code", "message"]
     refute inspect(refusal) =~ "private worker detail"
   end
+
+  test "a refused model save keeps the field it names, and only a plain field name", %{
+    identity: identity
+  } do
+    refusal =
+      build_conn()
+      |> AuthTestSupport.bearer_conn(identity.auth.raw_token)
+      |> post("/api/v1/extensions", %{action: "model", payload: %{name: "refuse-field"}})
+      |> json_response(422)
+
+    assert refusal["detail"] == %{
+             "code" => "model_harness_identifier",
+             "field" => "model",
+             "message" => "OpenCode and Pi need the model as provider/model."
+           }
+
+    unsafe =
+      build_conn()
+      |> AuthTestSupport.bearer_conn(identity.auth.raw_token)
+      |> post("/api/v1/extensions", %{action: "model", payload: %{name: "refuse-unsafe-field"}})
+      |> json_response(422)
+
+    assert Map.keys(unsafe["detail"]) |> Enum.sort() == ["code", "message"]
+  end
 end

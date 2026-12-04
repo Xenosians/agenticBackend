@@ -120,6 +120,16 @@ defmodule ItsmBackend.AIClient do
               {:ok, map()}
               | {:error, term()}
 
+  # The signed-in account's Jira ticket queue and the IT asset inventory
+  # (owner decisions, 4 December 2026); bounded filters only, changes nothing.
+  @callback tickets_overview(owner :: String.t(), filters :: map()) ::
+              {:ok, map()}
+              | {:error, term()}
+
+  @callback assets_overview(owner :: String.t(), filters :: map()) ::
+              {:ok, map()}
+              | {:error, term()}
+
   # Asks the AI to prepare one governed guest action for the authenticated
   # owner; it returns a pending approval, never a result. The proposal names
   # the exact guest (or none, for a guest the change creates) and the change's
@@ -141,7 +151,9 @@ defmodule ItsmBackend.AIClient do
                       proxmox_overview: 1,
                       proxmox_health: 1,
                       proxmox_propose: 2,
-                      tailnet_overview: 1
+                      tailnet_overview: 1,
+                      tickets_overview: 2,
+                      assets_overview: 2
 
   @doc "Asks the AI to stop a cancelled attempt, when the client supports it."
   @spec stop_job(module(), String.t(), pos_integer()) :: {:ok, map()} | {:error, term()}

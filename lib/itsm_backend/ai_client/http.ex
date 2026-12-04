@@ -317,6 +317,28 @@ defmodule ItsmBackend.AIClient.HTTP do
   end
 
   @impl true
+  def tickets_overview(owner, filters), do: work_overview("tickets", owner, filters)
+
+  @impl true
+  def assets_overview(owner, filters), do: work_overview("assets", owner, filters)
+
+  defp work_overview(kind, owner, filters) do
+    config = RuntimeConfig.ai_service!()
+
+    case Transport.get(
+           "#{config.base_url}/internal/v1/#{kind}/overview",
+           headers: [{"x-internal-token", RuntimeConfig.internal_job_token!()}],
+           params: Map.to_list(Map.put(filters, "owner", owner)),
+           receive_timeout: config.run_timeout_ms,
+           retry: false
+         ) do
+      {:ok, %{status: status, body: body}} when status in 200..299 -> {:ok, body}
+      {:ok, %{status: status, body: body}} -> {:error, {:ai_service_error, status, body}}
+      {:error, reason} -> {:error, {:request_failed, reason}}
+    end
+  end
+
+  @impl true
   def proxmox_propose(owner, proposal) do
     config = RuntimeConfig.ai_service!()
 

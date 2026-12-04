@@ -62,9 +62,21 @@ defmodule ItsmBackendWeb.ExtensionController do
       message: String.slice(message, 0, 300)
     }
 
-    case Map.get(detail, "provider_status") do
-      status when is_integer(status) and status >= 100 and status <= 599 ->
-        Map.put(result, :provider_status, status)
+    result =
+      case Map.get(detail, "provider_status") do
+        status when is_integer(status) and status >= 100 and status <= 599 ->
+          Map.put(result, :provider_status, status)
+
+        _ ->
+          result
+      end
+
+    # The form field a refusal names (a model save, 4 Dec 2026), only as a plain field name.
+    case Map.get(detail, "field") do
+      field when is_binary(field) ->
+        if Regex.match?(~r/\A[a-z][a-z0-9_]{0,39}\z/, field),
+          do: Map.put(result, :field, field),
+          else: result
 
       _ ->
         result
