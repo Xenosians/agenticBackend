@@ -32,6 +32,17 @@
       "minLength": 1,
       "maxLength": 256,
       "description": "Present only for a destructive approval: the exact text (the frozen target's name) the owner must type to approve it. The AI approval authority checks the typed text; this field only tells the reviewer what to type."
+    },
+    "generated_arguments": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 32,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,149}$"
+      },
+      "description": "Present only when Janus composed values the owner did not write: the names of those arguments, shown as generated on the approval card so they are reviewed before anything runs. Never a target (user, guest, node, ticket); it grants nothing."
     }
   },
   "additionalProperties": false

@@ -629,6 +629,32 @@ defmodule ItsmBackend.ContractsTest do
     )
   end
 
+  # Owner decisions 4-5 Dec 2026 (empty values, slice 2): the values Janus
+  # composed are named so the approval card marks them "generated".
+  test "tool proposal contract names generated argument values" do
+    assert_valid(
+      :tool_proposal,
+      %{
+        "tool" => "ticket_create",
+        "arguments" => %{"project_key" => "SUP", "summary" => "Printer offline"},
+        "approval_id" => "approval-123",
+        "generated_arguments" => ["summary"]
+      }
+    )
+
+    for bad <- [[], ["summary", "summary"], ["not a name"], [1], "summary"] do
+      refute_valid(
+        :tool_proposal,
+        %{
+          "tool" => "ticket_create",
+          "arguments" => %{},
+          "approval_id" => "approval-123",
+          "generated_arguments" => bad
+        }
+      )
+    end
+  end
+
   # ------------------------------------------------------------
   # Common error
   # ------------------------------------------------------------
