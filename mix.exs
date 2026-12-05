@@ -32,7 +32,7 @@ defmodule ItsmBackend.MixProject do
 
   defp deps do
     [
-      {:phoenix, "~> 1.8.13"},
+      {:phoenix, "~> 1.8.17"},
       {:phoenix_live_dashboard, "~> 0.8.3"},
       {:swoosh, "~> 1.16"},
       {:gen_smtp, "~> 1.3"},
@@ -42,7 +42,7 @@ defmodule ItsmBackend.MixProject do
       {:telemetry_poller, "~> 1.0"},
       {:gettext, "~> 1.0"},
       {:jason, "~> 1.2"},
-      {:jsonschex, "~> 0.9"},
+      {:jsonschex, "~> 0.12"},
       {:dns_cluster, "~> 0.2.0"},
       {:bandit, "~> 1.5"},
       {:cors_plug, "~> 3.0"}
