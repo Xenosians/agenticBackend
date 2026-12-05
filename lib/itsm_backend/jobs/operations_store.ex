@@ -112,7 +112,7 @@ defmodule ItsmBackend.Jobs.OperationsStore do
 
   defp confirm_record(record, expected, disposition) do
     cond do
-      Map.take(record, @binding) != Map.take(expected, @binding) ->
+      not same_observation?(Map.take(record, @binding), Map.take(expected, @binding)) ->
         {:error, :metric_conflict}
 
       not is_binary(record["recorded_at"]) ->
@@ -125,6 +125,21 @@ defmodule ItsmBackend.Jobs.OperationsStore do
         {:ok, public(record), disposition}
     end
   end
+
+  # SurrealDB stores a float timing as a 64-bit double but can read it back one unit in the last place off
+  # (live, 5 Dec 2026: 1968.0562030007422 came back as 1968.0562030007425, so 365 stored metrics answered 409).
+  # Timings are equal within a relative 1e-12; every other field, and any real difference, is still exact.
+  defp same_observation?(stored, expected) do
+    Map.keys(stored) == Map.keys(expected) and
+      Enum.all?(stored, fn {key, value} -> same_value?(value, Map.fetch!(expected, key)) end)
+  end
+
+  defp same_value?(left, right) when is_float(left) or is_float(right) do
+    is_number(left) and is_number(right) and
+      abs(left - right) <= 1.0e-12 * max(1.0, max(abs(left), abs(right)))
+  end
+
+  defp same_value?(left, right), do: left == right
 
   defp query(statement, params) do
     case Surreal.query(statement, params) do

@@ -94,6 +94,25 @@ defmodule ItsmBackendWeb.OperationsTest do
     assert row["metrics"] == [first]
   end
 
+  test "a stored timing read back with float rounding is the same observation", %{owner: owner} do
+    # Live, 5 Dec 2026: 365 metrics were stored but answered 409 metric_conflict, because SurrealDB returned
+    # 1968.0562030007422 as 1968.0562030007425 and the readback compared floats for exact equality.
+    job = job(owner, "processing")
+
+    body =
+      metric(job)
+      |> Map.merge(%{"duration_ms" => 1968.0562030007422, "queue_ms" => 3083.3149910013162})
+
+    assert %{"metric" => first} = post_metric(job, body) |> json_response(201)
+    assert_in_delta first["duration_ms"], 1968.0562030007422, 1.0e-6
+    assert post_metric(job, body) |> json_response(200) |> Map.fetch!("metric") == first
+
+    # A genuinely different value is still a conflict, not a replay.
+    assert post_metric(job, %{body | "duration_ms" => 1969.0}) |> json_response(409) == %{
+             "error" => "metric_conflict"
+           }
+  end
+
   test "each job and attempt has its own event identity and only current attempt is shown", %{
     owner: owner
   } do
