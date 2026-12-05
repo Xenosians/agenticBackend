@@ -130,6 +130,13 @@ defmodule ItsmBackend.AIClient do
               {:ok, map()}
               | {:error, term()}
 
+  # Reads one ticket and its comments and drafts a one-line plan plus the
+  # request "Do it" would send (owner decision, 4 December 2026); the key is
+  # already a checked Jira key. Changes nothing.
+  @callback ticket_work_plan(owner :: String.t(), key :: String.t()) ::
+              {:ok, map()}
+              | {:error, term()}
+
   # Asks the AI to prepare one governed guest action for the authenticated
   # owner; it returns a pending approval, never a result. The proposal names
   # the exact guest (or none, for a guest the change creates) and the change's
@@ -153,7 +160,8 @@ defmodule ItsmBackend.AIClient do
                       proxmox_propose: 2,
                       tailnet_overview: 1,
                       tickets_overview: 2,
-                      assets_overview: 2
+                      assets_overview: 2,
+                      ticket_work_plan: 2
 
   @doc "Asks the AI to stop a cancelled attempt, when the client supports it."
   @spec stop_job(module(), String.t(), pos_integer()) :: {:ok, map()} | {:error, term()}

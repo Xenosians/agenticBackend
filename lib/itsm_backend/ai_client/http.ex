@@ -322,6 +322,23 @@ defmodule ItsmBackend.AIClient.HTTP do
   @impl true
   def assets_overview(owner, filters), do: work_overview("assets", owner, filters)
 
+  @impl true
+  def ticket_work_plan(owner, key) do
+    config = RuntimeConfig.ai_service!()
+
+    case Transport.get(
+           "#{config.base_url}/internal/v1/tickets/#{URI.encode_www_form(key)}/work-plan",
+           headers: [{"x-internal-token", RuntimeConfig.internal_job_token!()}],
+           params: [owner: owner],
+           receive_timeout: config.run_timeout_ms,
+           retry: false
+         ) do
+      {:ok, %{status: status, body: body}} when status in 200..299 -> {:ok, body}
+      {:ok, %{status: status, body: body}} -> {:error, {:ai_service_error, status, body}}
+      {:error, reason} -> {:error, {:request_failed, reason}}
+    end
+  end
+
   defp work_overview(kind, owner, filters) do
     config = RuntimeConfig.ai_service!()
 

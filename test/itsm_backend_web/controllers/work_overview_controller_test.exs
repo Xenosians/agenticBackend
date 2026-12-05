@@ -37,6 +37,11 @@ defmodule ItsmBackendWeb.WorkOverviewControllerTest do
       Process.get(:assets_answer)
     end
 
+    def ticket_work_plan(owner, key) do
+      send(self(), {:work_plan_read, owner, key})
+      Process.get(:work_plan_answer)
+    end
+
     def run(_, _), do: {:error, :unsupported_request}
     def execute_job(_, _, _, _), do: {:error, :unsupported_request}
     def approve(_), do: {:error, :unsupported_request}
@@ -129,6 +134,76 @@ defmodule ItsmBackendWeb.WorkOverviewControllerTest do
 
     assert owner |> conn_for() |> get("/api/v1/assets/overview") |> json_response(503) ==
              %{"error" => "assets_unavailable"}
+  end
+
+  # Owner decision 4 Dec 2026: "Janus shows the plan and the exact request it will run; a 'Do it' button sends
+  # that request (editable first), then the usual approvals". The plan is the AI's read of one ticket.
+  @plan %{
+    "ok" => true,
+    "schema" => "ticket-work-plan.v1",
+    "ticket" => %{"key" => "SUP-24", "summary" => "User needs 5 new email addresses"},
+    "plan" => "Create the five mailboxes, then comment the addresses on SUP-24.",
+    "request" => "Create five mailboxes for SUP-24, then comment the result on SUP-24.",
+    "drafted_by" => "model"
+  }
+
+  test "a ticket's work plan is the AI's read for the session's account, key upcased", %{
+    owner: owner
+  } do
+    Process.put(:work_plan_answer, {:ok, @plan})
+
+    assert owner
+           |> conn_for()
+           |> get("/api/v1/tickets/sup-24/work-plan?owner=x")
+           |> json_response(200) ==
+             @plan
+
+    user_id = owner.user["user_id"]
+    assert_received {:work_plan_read, ^user_id, "SUP-24"}
+  end
+
+  test "a value that is not a ticket key is refused before the AI is asked", %{owner: owner} do
+    for key <- ["SUP-0", "not-a-key", "SUP-24%3Bx", "SUP", String.duplicate("A", 12) <> "-1"] do
+      assert owner |> conn_for() |> get("/api/v1/tickets/#{key}/work-plan") |> json_response(422) ==
+               %{"error" => "ticket_key_invalid"}
+    end
+
+    refute_received {:work_plan_read, _, _}
+  end
+
+  test "the work plan's named refusals pass through; anything else is unavailable", %{
+    owner: owner
+  } do
+    for {answer, status, body} <- [
+          {{:error, {:ai_service_error, 404, %{"error" => "ticket_not_found"}}}, 404,
+           %{"error" => "ticket_not_found"}},
+          {{:error, {:ai_service_error, 503, %{"error" => "tickets_not_configured"}}}, 503,
+           %{"error" => "tickets_not_configured"}},
+          {{:error,
+            {:ai_service_error, 502,
+             %{"error" => "tickets_read_failed", "message" => "Jira could not be read just now."}}},
+           503,
+           %{"error" => "tickets_read_failed", "message" => "Jira could not be read just now."}},
+          {{:error, {:ai_service_error, 500, %{"error" => "<b>x</b>"}}}, 503,
+           %{"error" => "tickets_unavailable"}},
+          {{:error, {:request_failed, :timeout}}, 503, %{"error" => "tickets_unavailable"}}
+        ] do
+      Process.put(:work_plan_answer, answer)
+
+      assert owner
+             |> conn_for()
+             |> get("/api/v1/tickets/SUP-24/work-plan")
+             |> json_response(status) ==
+               body
+    end
+  end
+
+  test "the work plan needs a signed-in account and an AI that offers it", %{owner: owner} do
+    assert build_conn() |> get("/api/v1/tickets/SUP-24/work-plan") |> json_response(401)
+    Application.put_env(:itsm_backend, :ai_client, Mock)
+
+    assert owner |> conn_for() |> get("/api/v1/tickets/SUP-24/work-plan") |> json_response(503) ==
+             %{"error" => "tickets_unavailable"}
   end
 
   defp conn_for(identity),
