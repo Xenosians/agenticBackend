@@ -46,6 +46,34 @@ defmodule ItsmBackend.AIClient.HTTPTest do
     assert {:ok, %{"ok" => true, "provider" => "proxmox"}} = HTTP.proxmox_overview("owner-1")
   end
 
+  test "the automation board names the signed-in account and uses the internal token" do
+    Application.put_env(:itsm_backend, :internal_job_token, "test-internal-token")
+
+    Req.Test.expect(__MODULE__, fn conn ->
+      assert conn.method == "GET"
+      assert conn.request_path == "/internal/v1/automation/board"
+      assert Plug.Conn.get_req_header(conn, "x-internal-token") == ["test-internal-token"]
+      assert conn.query_params == %{"owner" => "owner-1"}
+      json_response(conn, 200, %{"owner" => true, "recent" => []})
+    end)
+
+    assert {:ok, %{"owner" => true}} = HTTP.automation_board("owner-1")
+  end
+
+  test "an automation command posts only its own fields and the signed-in account" do
+    Application.put_env(:itsm_backend, :internal_job_token, "test-internal-token")
+
+    Req.Test.expect(__MODULE__, fn conn ->
+      assert conn.method == "POST"
+      assert conn.request_path == "/internal/v1/automation/undo"
+      assert conn.body_params == %{"owner" => "owner-1", "action_id" => "abc123"}
+      json_response(conn, 409, %{"detail" => "not_serving"})
+    end)
+
+    assert {:error, {:ai_service_error, 409, %{"detail" => "not_serving"}}} =
+             HTTP.automation_command("owner-1", "undo", %{"action_id" => "abc123"})
+  end
+
   test "the tailnet overview names the signed-in account" do
     Application.put_env(:itsm_backend, :internal_job_token, "test-internal-token")
 

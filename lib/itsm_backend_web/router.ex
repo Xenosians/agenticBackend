@@ -48,6 +48,10 @@ defmodule ItsmBackendWeb.Router do
     get "/v1/proxmox/overview", ProxmoxController, :overview
     get "/v1/proxmox/health", ProxmoxController, :health
     get "/v1/tailnet/overview", TailnetController, :overview
+    get "/v1/automation", AutomationController, :board
+    post "/v1/automation/pause", AutomationController, :pause
+    post "/v1/automation/resume", AutomationController, :resume
+    post "/v1/automation/undo", AutomationController, :undo
     get "/v1/tickets/overview", WorkOverviewController, :tickets
     get "/v1/assets/overview", WorkOverviewController, :assets
     get "/v1/tickets/:key/work-plan", WorkOverviewController, :work_plan

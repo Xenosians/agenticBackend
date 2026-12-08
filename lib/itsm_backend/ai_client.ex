@@ -154,7 +154,23 @@ defmodule ItsmBackend.AIClient do
               {:ok, map()}
               | {:error, term()}
 
+  # The owner's Automation board (FR-141): what Janus did on its own, what it
+  # runs next and the latest result of each kind of work. The AI answers only
+  # for the account its owner automation belongs to; it changes nothing.
+  @callback automation_board(owner :: String.t()) ::
+              {:ok, map()}
+              | {:error, term()}
+
+  # Pauses or resumes every automatic action, or undoes one action that has an
+  # undo, for the automation's own owner only. `command` is "pause", "resume"
+  # or "undo"; `body` holds only that command's checked fields.
+  @callback automation_command(owner :: String.t(), command :: String.t(), body :: map()) ::
+              {:ok, map()}
+              | {:error, term()}
+
   @optional_callbacks cancel_job: 2,
+                      automation_board: 1,
+                      automation_command: 3,
                       proxmox_overview: 1,
                       proxmox_health: 1,
                       proxmox_propose: 2,

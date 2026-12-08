@@ -317,6 +317,41 @@ defmodule ItsmBackend.AIClient.HTTP do
   end
 
   @impl true
+  def automation_board(owner) do
+    config = RuntimeConfig.ai_service!()
+
+    case Transport.get(
+           "#{config.base_url}/internal/v1/automation/board",
+           headers: [{"x-internal-token", RuntimeConfig.internal_job_token!()}],
+           params: [owner: owner],
+           receive_timeout: config.run_timeout_ms,
+           retry: false
+         ) do
+      {:ok, %{status: status, body: body}} when status in 200..299 -> {:ok, body}
+      {:ok, %{status: status, body: body}} -> {:error, {:ai_service_error, status, body}}
+      {:error, reason} -> {:error, {:request_failed, reason}}
+    end
+  end
+
+  @impl true
+  def automation_command(owner, command, body) when command in ~w(pause resume undo) do
+    config = RuntimeConfig.ai_service!()
+
+    # One bounded attempt: a pause, resume or undo is never sent twice.
+    case Transport.post(
+           "#{config.base_url}/internal/v1/automation/#{command}",
+           headers: [{"x-internal-token", RuntimeConfig.internal_job_token!()}],
+           json: Map.put(body, "owner", owner),
+           receive_timeout: config.run_timeout_ms,
+           retry: false
+         ) do
+      {:ok, %{status: status, body: body}} when status in 200..299 -> {:ok, body}
+      {:ok, %{status: status, body: body}} -> {:error, {:ai_service_error, status, body}}
+      {:error, reason} -> {:error, {:request_failed, reason}}
+    end
+  end
+
+  @impl true
   def tickets_overview(owner, filters), do: work_overview("tickets", owner, filters)
 
   @impl true
