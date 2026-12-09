@@ -355,6 +355,24 @@ defmodule ItsmBackend.AIClient.HTTP do
   def tickets_overview(owner, filters), do: work_overview("tickets", owner, filters)
 
   @impl true
+  def check_workflow(definition) do
+    config = RuntimeConfig.ai_service!()
+
+    # A read: the AI admits the definition against its registered specialists and changes nothing.
+    case Transport.post(
+           "#{config.base_url}/internal/v1/workflows/check",
+           headers: [{"x-internal-token", RuntimeConfig.internal_job_token!()}],
+           json: %{definition: definition},
+           receive_timeout: config.health_timeout_ms,
+           retry: false
+         ) do
+      {:ok, %{status: status, body: body}} when status in 200..299 -> {:ok, body}
+      {:ok, %{status: status, body: body}} -> {:error, {:ai_service_error, status, body}}
+      {:error, reason} -> {:error, {:request_failed, reason}}
+    end
+  end
+
+  @impl true
   def assets_overview(owner, filters), do: work_overview("assets", owner, filters)
 
   @impl true

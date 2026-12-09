@@ -4,6 +4,7 @@ defmodule ItsmBackendWeb.SubmissionIntentControllerTest do
   alias ItsmBackendWeb.AuthTestSupport
 
   setup do
+    ItsmBackendWeb.WorkflowCheckTestClient.install()
     %{owner: AuthTestSupport.authenticated_identity!()}
   end
 

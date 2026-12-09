@@ -168,9 +168,17 @@ defmodule ItsmBackend.AIClient do
               {:ok, map()}
               | {:error, term()}
 
+  # Asks the AI whether a reviewed workflow definition can run, with the same admission every run of it
+  # passes (owner decision 8 Dec 2026: offer only chains Janus can run). It reads the specialists
+  # registered now and changes nothing. `{:ok, %{"runnable" => true}}` or a refusal with a fixed code.
+  @callback check_workflow(definition :: map()) ::
+              {:ok, map()}
+              | {:error, term()}
+
   @optional_callbacks cancel_job: 2,
                       automation_board: 1,
                       automation_command: 3,
+                      check_workflow: 1,
                       proxmox_overview: 1,
                       proxmox_health: 1,
                       proxmox_propose: 2,

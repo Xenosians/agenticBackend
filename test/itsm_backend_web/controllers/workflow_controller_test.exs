@@ -29,7 +29,118 @@ defmodule ItsmBackendWeb.WorkflowControllerTest do
   @layout %{"account" => %{"x" => 40, "y" => 60}, "ticket" => %{"x" => 320, "y" => 60}}
 
   setup do
+    ItsmBackendWeb.WorkflowCheckTestClient.install()
     %{owner: AuthTestSupport.authenticated_identity!()}
+  end
+
+  test "a workflow is saved only after the AI admits it, so a saved workflow is one a run admits",
+       %{owner: owner} do
+    saved = create(owner, "Admitted")
+    assert_received {:workflow_checked, @definition}
+    assert saved["definition"] == @definition
+  end
+
+  test "a dependency Janus cannot run is refused before saving, with the AI's fixed reason",
+       %{owner: owner} do
+    Process.put(
+      :workflow_check_answer,
+      {:error,
+       {:ai_service_error, 422,
+        %{
+          "detail" => %{
+            "code" => "workflow_dependency_not_supported",
+            "message" =>
+              "This step can't wait for that one: Janus runs it only after a step it is declared to follow."
+          }
+        }}}
+    )
+
+    response =
+      owner
+      |> bearer()
+      |> post("/api/v1/workflows", %{
+        "name" => "Chained reads",
+        "definition" => @definition,
+        "layout" => @layout
+      })
+      |> json_response(422)
+
+    assert response["error"] == "workflow_not_runnable"
+    assert response["reason"] == "workflow_dependency_not_supported"
+
+    assert response["message"] ==
+             "This step can't wait for that one: Janus runs it only after a step it is declared to follow."
+
+    assert owner |> bearer() |> get("/api/v1/workflows") |> json_response(200) == %{
+             "workflows" => []
+           }
+  end
+
+  test "a new version that Janus cannot run is refused and the saved version stays",
+       %{owner: owner} do
+    saved = create(owner, "Versioned")
+
+    Process.put(
+      :workflow_check_answer,
+      {:error,
+       {:ai_service_error, 422,
+        %{"detail" => %{"code" => "workflow_capability_unavailable", "message" => "gone"}}}}
+    )
+
+    response =
+      owner
+      |> bearer()
+      |> put("/api/v1/workflows/#{saved["workflow_id"]}", %{
+        "name" => "Versioned",
+        "definition" => @definition,
+        "layout" => @layout,
+        "base_version" => 1
+      })
+      |> json_response(422)
+
+    assert response["error"] == "workflow_not_runnable"
+    assert response["reason"] == "workflow_capability_unavailable"
+    assert response["message"] == "A step uses a capability no specialist offers now."
+    assert get_workflow(owner, saved["workflow_id"])["version"] == 1
+  end
+
+  test "when the AI cannot answer, nothing is saved and the owner may retry", %{owner: owner} do
+    for answer <- [
+          {:error, {:request_failed, %RuntimeError{message: "connection refused"}}},
+          {:error, {:ai_service_error, 503, %{"detail" => "not ready"}}},
+          {:error, {:ai_service_error, 422, %{"detail" => "unexpected shape"}}},
+          {:ok, %{"runnable" => false}}
+        ] do
+      Process.put(:workflow_check_answer, answer)
+
+      response =
+        owner
+        |> bearer()
+        |> post("/api/v1/workflows", %{
+          "name" => "Unchecked",
+          "definition" => @definition,
+          "layout" => @layout
+        })
+        |> json_response(503)
+
+      assert response["error"] == "workflow_check_unavailable", inspect(answer)
+      assert response["retryable"] == true
+    end
+
+    assert owner |> bearer() |> get("/api/v1/workflows") |> json_response(200) == %{
+             "workflows" => []
+           }
+  end
+
+  test "a definition Phoenix refuses on its own is never sent to the AI", %{owner: owner} do
+    cycle = put_in(@definition, ["steps", Access.at(0), "after_success_of"], "ticket")
+
+    owner
+    |> bearer()
+    |> post("/api/v1/workflows", %{"name" => "Cycle", "definition" => cycle, "layout" => @layout})
+    |> json_response(422)
+
+    refute_received {:workflow_checked, _}
   end
 
   test "a saved workflow is listed and read only by its owner", %{owner: owner} do

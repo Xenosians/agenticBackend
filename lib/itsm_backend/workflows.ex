@@ -10,6 +10,7 @@ defmodule ItsmBackend.Workflows do
 
   alias ItsmBackend.Jobs
   alias ItsmBackend.Jobs.{Job, Lifecycle, WorkflowContract}
+  alias ItsmBackend.RuntimeConfig
   alias ItsmBackend.Workflows.SurrealStore
 
   @name_max 120
@@ -18,6 +19,21 @@ defmodule ItsmBackend.Workflows do
   @list_limit 200
   @run_history_limit 20
   @identity ~r/\A[0-9a-f]{32}\z/
+
+  # Why the AI refuses a workflow (its fixed refusal codes) and the sentence the editor shows. A code not in
+  # this table means the AI could not say, so the save fails closed as `workflow_check_unavailable`.
+  @runnable_refusals %{
+    "workflow_dependency_not_supported" =>
+      "This step can't wait for that one: Janus runs it only after a step it is declared to follow.",
+    "workflow_capability_unavailable" => "A step uses a capability no specialist offers now.",
+    "workflow_steps_share_a_specialist" =>
+      "Two steps would run on the same specialist; Janus runs one operation per specialist in a workflow.",
+    "workflow_argument_not_allowed" =>
+      "A step names a target field it does not take. Fill in only the targets the step lists.",
+    "workflow_invalid" => "The workflow's steps or dependencies are not well formed.",
+    "workflow_not_runnable" =>
+      "Janus can't run this workflow as it is. Check each step and its dependency."
+  }
 
   @doc "The owner's active workflows, most recently updated first."
   def list(user), do: SurrealStore.list_for_user(user["user_id"], @list_limit)
@@ -36,7 +52,8 @@ defmodule ItsmBackend.Workflows do
   end
 
   def create(user, params) do
-    with {:ok, input} <- validate(params) do
+    with {:ok, input} <- validate(params),
+         :ok <- runnable(input["definition"]) do
       now = now()
 
       workflow =
@@ -62,6 +79,7 @@ defmodule ItsmBackend.Workflows do
          base when is_integer(base) <- params["base_version"] || {:error, :invalid_workflow},
          true <- base == current["version"] || {:error, :version_conflict},
          {:ok, input} <- validate(params),
+         :ok <- runnable(input["definition"]),
          {:ok, stored} <-
            SurrealStore.update_version(user["user_id"], workflow_id, base, input, now()) do
       {:ok, public(stored)}
@@ -326,6 +344,29 @@ defmodule ItsmBackend.Workflows do
   end
 
   defp definition(_), do: {:error, :invalid_workflow}
+
+  # The AI admits the definition with the check every run of it passes, so only a workflow Janus can run is
+  # saved. It fails closed: an AI without the check, an unreachable AI or an answer outside the contract
+  # saves nothing and is reported as `workflow_check_unavailable` (the owner may retry).
+  defp runnable(definition) do
+    client = RuntimeConfig.ai_client!()
+
+    if function_exported?(client, :check_workflow, 1) do
+      case client.check_workflow(definition) do
+        {:ok, %{"runnable" => true}} ->
+          :ok
+
+        {:error, {:ai_service_error, 422, %{"detail" => %{"code" => code}}}}
+        when is_map_key(@runnable_refusals, code) ->
+          {:error, {:not_runnable, code, Map.fetch!(@runnable_refusals, code)}}
+
+        _ ->
+          {:error, :workflow_check_unavailable}
+      end
+    else
+      {:error, :workflow_check_unavailable}
+    end
+  end
 
   # Every step has exactly one finite position; geometry never becomes an argument.
   defp layout(value, %{"steps" => steps}) when is_map(value) do

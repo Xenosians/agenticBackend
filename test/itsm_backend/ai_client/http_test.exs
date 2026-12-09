@@ -46,6 +46,25 @@ defmodule ItsmBackend.AIClient.HTTPTest do
     assert {:ok, %{"ok" => true, "provider" => "proxmox"}} = HTTP.proxmox_overview("owner-1")
   end
 
+  test "a workflow check posts only the definition, with the internal token" do
+    Application.put_env(:itsm_backend, :internal_job_token, "test-internal-token")
+    definition = %{"version" => 1, "steps" => []}
+
+    Req.Test.expect(__MODULE__, fn conn ->
+      assert conn.method == "POST"
+      assert conn.request_path == "/internal/v1/workflows/check"
+      assert Plug.Conn.get_req_header(conn, "x-internal-token") == ["test-internal-token"]
+      assert conn.body_params == %{"definition" => definition}
+      json_response(conn, 200, %{"runnable" => true})
+    end)
+
+    assert {:ok, %{"runnable" => true}} = HTTP.check_workflow(definition)
+
+    refusal = %{"detail" => %{"code" => "workflow_dependency_not_supported", "message" => "m"}}
+    Req.Test.expect(__MODULE__, fn conn -> json_response(conn, 422, refusal) end)
+    assert {:error, {:ai_service_error, 422, ^refusal}} = HTTP.check_workflow(definition)
+  end
+
   test "the automation board names the signed-in account and uses the internal token" do
     Application.put_env(:itsm_backend, :internal_job_token, "test-internal-token")
 

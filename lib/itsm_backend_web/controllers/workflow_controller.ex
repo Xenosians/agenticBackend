@@ -137,6 +137,24 @@ defmodule ItsmBackendWeb.WorkflowController do
     )
   end
 
+  defp respond(conn, {:error, {:not_runnable, reason, message}}, _status) do
+    conn
+    |> put_status(:unprocessable_entity)
+    |> json(%{error: "workflow_not_runnable", reason: reason, message: message, retryable: false})
+  end
+
+  defp respond(conn, {:error, :workflow_check_unavailable}, _status) do
+    Logger.warning("workflow save refused: the AI could not check the workflow")
+
+    PublicError.render(
+      conn,
+      :service_unavailable,
+      "workflow_check_unavailable",
+      "Janus could not check that this workflow can run, so it was not saved. Try again in a moment.",
+      retryable: true
+    )
+  end
+
   defp respond(conn, {:error, :version_conflict}, _status) do
     PublicError.render(
       conn,
