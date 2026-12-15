@@ -26,8 +26,6 @@ defmodule ItsmBackend.Workflows do
     "workflow_dependency_not_supported" =>
       "This step can't wait for that one: Janus runs it only after a step it is declared to follow.",
     "workflow_capability_unavailable" => "A step uses a capability no specialist offers now.",
-    "workflow_steps_share_a_specialist" =>
-      "Two steps would run on the same specialist; Janus runs one operation per specialist in a workflow.",
     "workflow_argument_not_allowed" =>
       "A step names a target field it does not take. Fill in only the targets the step lists.",
     "workflow_invalid" => "The workflow's steps or dependencies are not well formed.",

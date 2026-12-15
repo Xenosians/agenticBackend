@@ -16,6 +16,7 @@ defmodule ItsmBackend.Jobs.JobNotifications do
   alias ItsmBackend.Auth.Preferences
   alias ItsmBackend.Jobs.Job
   alias ItsmBackend.Mail.OutboxStore
+  alias ItsmBackend.Mail.Template
   alias ItsmBackend.RuntimeConfig
 
   @notifiable_statuses [
@@ -80,7 +81,7 @@ defmodule ItsmBackend.Jobs.JobNotifications do
   defp enqueue_for_recipient(_job, :not_applicable), do: {:ok, :not_applicable}
 
   defp enqueue_for_recipient(job, %{name: name, email: email}) do
-    {subject, text_body} = render(job)
+    {subject, text_body, html_body} = render(job)
 
     OutboxStore.enqueue(%{
       "dedupe_key" =>
@@ -95,7 +96,8 @@ defmodule ItsmBackend.Jobs.JobNotifications do
       "recipient_name" => name,
       "recipient_email" => email,
       "subject" => subject,
-      "text_body" => text_body
+      "text_body" => text_body,
+      "html_body" => html_body
     })
   end
 
@@ -186,7 +188,13 @@ defmodule ItsmBackend.Jobs.JobNotifications do
     No LLM-generated recommendation text is included in this email.
     """
 
-    {subject, body}
+    {text_body, html_body} =
+      Template.render(event, body,
+        action_label: "Open Janus",
+        action_url: config.frontend_base_url
+      )
+
+    {subject, text_body, html_body}
   end
 
   defp workflow_details(%Job{

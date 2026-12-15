@@ -4,6 +4,17 @@ import Config
 # Phoenix endpoint
 # ------------------------------------------------------------
 
+# The development server is still reachable from the tailnet through
+# `tailscale serve`, so it uses the same secret policy as production: the
+# value comes from the environment and is never committed. The launcher
+# (tmp/live-acceptance/start_stack.py) loads it from .env.
+secret_key_base =
+  System.get_env("SECRET_KEY_BASE") ||
+    raise """
+    environment variable SECRET_KEY_BASE is missing.
+    Generate one with: mix phx.gen.secret
+    """
+
 config :itsm_backend, ItsmBackendWeb.Endpoint,
   url: [
     scheme: "http",
@@ -19,8 +30,8 @@ config :itsm_backend, ItsmBackendWeb.Endpoint,
   # PHX_CODE_RELOADER=false: the reloader rescans the source tree on every
   # request, which is slow on a mounted Windows drive.
   code_reloader: System.get_env("PHX_CODE_RELOADER", "true") != "false",
-  debug_errors: true,
-  secret_key_base: "ucP/Y1R0Cryu9mcyo9b6IIOACMt9/Ect5QePUfHazR2vAv0FJA0sRGHudI8WeKTX",
+  debug_errors: false,
+  secret_key_base: secret_key_base,
   watchers: []
 
 # ------------------------------------------------------------
@@ -58,14 +69,21 @@ config :itsm_backend,
 
 # ------------------------------------------------------------
 # Development runtime
+#
+# The Swoosh mailbox preview renders every message the local
+# mailer accepted. Development is reachable from the tailnet,
+# so it stays off unless explicitly requested for one session.
 # ------------------------------------------------------------
 
 config :itsm_backend,
-  dev_routes: true
+  dev_routes: System.get_env("DEV_ROUTES") == "true"
 
 config :logger,
        :default_formatter,
        format: "[$level] $message\n"
+
+# Request parameters (including sign-in credentials) are not logged.
+config :logger, level: :info
 
 config :phoenix,
        :stacktrace_depth,

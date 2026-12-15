@@ -53,6 +53,12 @@ config :logger,
          :request_id
        ]
 
+# Even if a future logger level is lowered, request parameters redact these
+# fields before they reach a log line.
+config :phoenix,
+       :filter_parameters,
+       ["password", "new_password", "token", "csrf_token", "authorization"]
+
 # ------------------------------------------------------------
 # JSON
 # ------------------------------------------------------------

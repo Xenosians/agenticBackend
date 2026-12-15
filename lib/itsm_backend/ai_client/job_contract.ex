@@ -60,17 +60,42 @@ defmodule ItsmBackend.AIClient.JobContract do
 
   defp put_workflow_binding(payload, nil), do: {:ok, payload}
 
-  defp put_workflow_binding(
-         payload,
-         %{"workflow_contract" => contract, "workflow_contract_hash" => hash} = binding
-       )
-       when map_size(binding) == 2 and not is_nil(contract) do
-    with :ok <- WorkflowContract.validate_binding(contract, hash) do
-      {:ok, Map.merge(payload, binding)}
+  defp put_workflow_binding(payload, binding) when is_map(binding) do
+    allowed = ["workflow_contract", "workflow_contract_hash", "submission_id"]
+    contract = Map.get(binding, "workflow_contract")
+    hash = Map.get(binding, "workflow_contract_hash")
+    submission_id = Map.get(binding, "submission_id")
+
+    with true <- Enum.all?(Map.keys(binding), &(&1 in allowed)),
+         :ok <- WorkflowContract.validate_binding(contract, hash),
+         :ok <- validate_submission_id(submission_id) do
+      payload = if contract, do: Map.put(payload, "workflow_contract", contract), else: payload
+      payload = if hash, do: Map.put(payload, "workflow_contract_hash", hash), else: payload
+
+      payload =
+        if submission_id, do: Map.put(payload, "submission_id", submission_id), else: payload
+
+      {:ok, payload}
+    else
+      false -> {:error, :invalid_workflow_binding}
+      {:error, _} = error -> error
     end
   end
 
   defp put_workflow_binding(_, _), do: {:error, :invalid_workflow_binding}
+
+  defp validate_submission_id(nil), do: :ok
+
+  defp validate_submission_id(value) when is_binary(value) do
+    if Regex.match?(
+         ~r/\A[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\z/,
+         value
+       ),
+       do: :ok,
+       else: {:error, :invalid_submission_id}
+  end
+
+  defp validate_submission_id(_), do: {:error, :invalid_submission_id}
 
   # ------------------------------------------------------------
   # Execute acknowledgement

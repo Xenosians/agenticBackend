@@ -93,10 +93,26 @@ defmodule ItsmBackend.Jobs.JobNotificationsTest do
     product = ItsmBackend.RuntimeConfig.auth!().mail_from_name
     assert first["subject"] == "#{product} — request completed"
     assert first["text_body"] =~ "Tool: workspace_mkdir"
+    assert first["html_body"] =~ "Job ID: #{job.id}"
+    assert first["html_body"] =~ "Replies are not monitored"
     refute first["text_body"] =~ "private-model-output"
+    refute first["html_body"] =~ "private-model-output"
     refute first["text_body"] =~ job.message
+    refute first["html_body"] =~ job.message
     assert {:ok, stored} = OutboxStore.get(first["outbox_id"])
     assert stored["dedupe_key"] == "job:#{job.id}:1:completed"
+  end
+
+  test "job mail escapes trusted metadata before adding it to HTML", %{job: job} do
+    completed = %{
+      job
+      | status: "completed",
+        proposed_tool: %{"tool" => "<img src=x onerror=alert(1)>"}
+    }
+
+    assert {:ok, notification} = JobNotifications.enqueue(completed)
+    assert notification["html_body"] =~ "&lt;img src=x onerror=alert(1)&gt;"
+    refute notification["html_body"] =~ "<img src=x"
   end
 
   test "owner preference disables only new completion mail and preserves already queued mail", %{

@@ -66,6 +66,12 @@ config :swoosh,
 # Test runtime
 # ------------------------------------------------------------
 
+# The deployment Host allowlist is disabled during tests: `mix precommit`
+# sources the real environment, which would otherwise make every controller
+# test fail with 421 invalid_host. The guard itself is covered by the
+# request_guards tests, which set the allowlist explicitly.
+config :itsm_backend, :allowed_hosts, []
+
 config :logger,
   level: :warning
 

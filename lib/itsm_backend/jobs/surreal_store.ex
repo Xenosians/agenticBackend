@@ -785,6 +785,7 @@ defmodule ItsmBackend.Jobs.SurrealStore do
       "user_id" => job.user_id,
       "conversation_id" => job.conversation_id,
       "message" => job.message,
+      "submission_id" => job.submission_id,
       "workflow_contract" => job.workflow_contract,
       "workflow_contract_hash" => job.workflow_contract_hash,
       "status" => job.status,
@@ -862,6 +863,7 @@ defmodule ItsmBackend.Jobs.SurrealStore do
              record,
              "message"
            ),
+         submission_id: Map.get(record, "submission_id"),
          workflow_contract: record["workflow_contract"],
          workflow_contract_hash: record["workflow_contract_hash"],
          status:

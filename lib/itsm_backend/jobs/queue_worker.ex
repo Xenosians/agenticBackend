@@ -417,13 +417,25 @@ defmodule ItsmBackend.Jobs.QueueWorker do
     end
   end
 
-  defp workflow_binding(%Job{workflow_contract: nil, workflow_contract_hash: nil}), do: nil
-
   defp workflow_binding(%Job{} = job) do
-    %{
-      "workflow_contract" => job.workflow_contract,
-      "workflow_contract_hash" => job.workflow_contract_hash
-    }
+    binding = %{}
+
+    binding =
+      if job.workflow_contract,
+        do: Map.put(binding, "workflow_contract", job.workflow_contract),
+        else: binding
+
+    binding =
+      if job.workflow_contract_hash,
+        do: Map.put(binding, "workflow_contract_hash", job.workflow_contract_hash),
+        else: binding
+
+    binding =
+      if job.submission_id,
+        do: Map.put(binding, "submission_id", job.submission_id),
+        else: binding
+
+    if map_size(binding) == 0, do: nil, else: binding
   end
 
   defp bounded_context(%Job{} = job) do

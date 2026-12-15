@@ -517,7 +517,67 @@ defmodule ItsmBackend.RuntimeConfig do
     end
   end
 
-  defp parse_cidr!(range) when is_binary(range) do
+  # ------------------------------------------------------------
+  # Allowed Host headers
+  # ------------------------------------------------------------
+
+  @doc """
+  Host header values accepted by the endpoint. An empty list disables the
+  guard; production derives at least the public host.
+  """
+  @spec allowed_hosts!() :: [String.t()]
+  def allowed_hosts! do
+    case Application.get_env(:itsm_backend, :allowed_hosts, []) do
+      hosts when is_list(hosts) ->
+        Enum.map(hosts, &normalize_host!/1)
+
+      value ->
+        raise Error,
+          message: "expected :itsm_backend.allowed_hosts to be a list, got: #{inspect(value)}"
+    end
+  end
+
+  defp normalize_host!(host) when is_binary(host) do
+    normalized =
+      host
+      |> String.trim()
+      |> String.downcase()
+      |> String.trim_trailing(".")
+
+    if normalized == "" do
+      raise Error, message: "allowed Host values must not be blank"
+    else
+      normalized
+    end
+  end
+
+  defp normalize_host!(host) do
+    raise Error, message: "allowed Host values must be strings, got: #{inspect(host)}"
+  end
+
+  # ------------------------------------------------------------
+  # Networks allowed to call internal service routes
+  # ------------------------------------------------------------
+
+  @doc """
+  Networks permitted to reach `/api/internal/*`, as `{network, prefix_bits}`.
+  """
+  @spec internal_allowed_cidrs!() :: [{:inet.ip_address(), non_neg_integer()}]
+  def internal_allowed_cidrs! do
+    case Application.get_env(:itsm_backend, :internal_allowed_cidrs, []) do
+      ranges when is_list(ranges) ->
+        Enum.map(ranges, &parse_cidr!(&1, "internal network"))
+
+      value ->
+        raise Error,
+          message:
+            "expected :itsm_backend.internal_allowed_cidrs to be a list, got: #{inspect(value)}"
+    end
+  end
+
+  defp parse_cidr!(range), do: parse_cidr!(range, "trusted proxy")
+
+  defp parse_cidr!(range, label) when is_binary(range) do
     with [text, bits_text] <- String.split(String.trim(range), "/", parts: 2),
          {:ok, network} <- :inet.parse_strict_address(String.to_charlist(text)),
          {bits, ""} <- Integer.parse(bits_text),
@@ -526,14 +586,14 @@ defmodule ItsmBackend.RuntimeConfig do
     else
       _ ->
         raise Error,
-          message: "invalid trusted proxy range #{inspect(range)}; use CIDR such as 172.16.0.0/12"
+          message: "invalid #{label} range #{inspect(range)}; use CIDR such as 172.16.0.0/12"
     end
   end
 
-  defp parse_cidr!(range),
+  defp parse_cidr!(range, label),
     do:
       raise(Error,
-        message: "invalid trusted proxy range #{inspect(range)}; use CIDR such as 172.16.0.0/12"
+        message: "invalid #{label} range #{inspect(range)}; use CIDR such as 172.16.0.0/12"
       )
 
   # ------------------------------------------------------------

@@ -9,6 +9,7 @@ defmodule ItsmBackend.Auth.AccountsMailerTest do
   import ExUnit.CaptureLog
 
   alias ItsmBackend.Auth.AccountsMailer
+  alias ItsmBackend.Mail.Template
 
   setup do
     originals =
@@ -54,5 +55,20 @@ defmodule ItsmBackend.Auth.AccountsMailerTest do
     refute log =~ "alice.example"
     refute log =~ token
     refute log =~ "lab-sender-secret-value"
+  end
+
+  test "the shared mail template escapes content, rejects unsafe actions, and marks the message no-reply" do
+    {text, html} =
+      Template.render("Account update", "<script>alert(1)</script>",
+        action_label: "Open Janus",
+        action_url: "javascript:alert(1)"
+      )
+
+    assert text =~ "<script>alert(1)</script>"
+    assert text =~ "Replies are not monitored"
+    assert html =~ "&lt;script&gt;alert(1)&lt;/script&gt;"
+    assert html =~ "Replies are not monitored"
+    refute html =~ "<script>"
+    refute html =~ "javascript:"
   end
 end

@@ -11,6 +11,7 @@ defmodule ItsmBackend.Auth.AccountsMailer do
 
   alias ItsmBackend.Mail
   alias ItsmBackend.Mail.LabRelay
+  alias ItsmBackend.Mail.Template
   alias ItsmBackend.RuntimeConfig
 
   def deliver_verification(user, token) do
@@ -18,10 +19,19 @@ defmodule ItsmBackend.Auth.AccountsMailer do
     url = config.frontend_base_url <> "/?verify_token=" <> URI.encode_www_form(token)
     to = {user["display_name"], user["email"]}
 
+    {text, html} =
+      Template.render(
+        "Verify your account",
+        "Verify your account using this link:\n\n#{url}\n\nThis link expires automatically.",
+        action_label: "Verify email",
+        action_url: url
+      )
+
     to
-    |> Mail.deliver_text(
+    |> Mail.deliver_multipart(
       "Verify your #{config.mail_from_name} account",
-      "Verify your account using this link:\n\n#{url}\n\nThis link expires automatically."
+      text,
+      html
     )
     |> report("verification", to)
   end
@@ -31,10 +41,19 @@ defmodule ItsmBackend.Auth.AccountsMailer do
     url = config.frontend_base_url <> "/?reset_token=" <> URI.encode_www_form(token)
     to = {user["display_name"], user["email"]}
 
+    {text, html} =
+      Template.render(
+        "Reset your password",
+        "Reset your password using this link:\n\n#{url}\n\nIf you did not request this, ignore this email.",
+        action_label: "Reset password",
+        action_url: url
+      )
+
     to
-    |> Mail.deliver_text(
+    |> Mail.deliver_multipart(
       "Reset your #{config.mail_from_name} password",
-      "Reset your password using this link:\n\n#{url}\n\nIf you did not request this, ignore this email."
+      text,
+      html
     )
     |> report("password_reset", to)
   end

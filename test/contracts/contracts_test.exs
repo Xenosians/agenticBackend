@@ -307,6 +307,19 @@ defmodule ItsmBackend.ContractsTest do
     )
   end
 
+  test "ai-job-execute-request accepts the trusted submission identity" do
+    assert_valid(
+      :ai_job_execute_request,
+      %{
+        "job_id" => "job-123",
+        "attempt" => 1,
+        "user_id" => "jdoe",
+        "message" => "Check my account.",
+        "submission_id" => "550e8400-e29b-41d4-a716-446655440000"
+      }
+    )
+  end
+
   test "ai-job-execute-request rejects attempt zero" do
     refute_valid(
       :ai_job_execute_request,

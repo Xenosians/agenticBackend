@@ -15,7 +15,7 @@ services:
       - rocksdb:/data/database.db
 
     ports:
-      - "${SURREALDB_HOST_PORT:?SURREALDB_HOST_PORT is required}:8000"
+      - "127.0.0.1:${SURREALDB_HOST_PORT:?SURREALDB_HOST_PORT is required}:8000"
 
     volumes:
       - "${SURREALDB_DATA_DIR:?SURREALDB_DATA_DIR is required}:/data"

@@ -253,6 +253,11 @@
       ],
       "pattern": "^[0-9a-f]{64}$",
       "description": "Phoenix-computed SHA-256 of the canonical requested workflow projection."
+    },
+    "submission_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+      "description": "Trusted Phoenix request identity used to scope encrypted one-request credentials."
     }
   },
   "additionalProperties": false

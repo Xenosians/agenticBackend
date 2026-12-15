@@ -180,6 +180,41 @@ defmodule ItsmBackendWeb.JobSocketTest do
              )
   end
 
+  test "AI socket accepts the token only from the internal networks, like the internal routes" do
+    # Security review, 15 Dec 2026: the socket is dispatched before the router, so the :internal pipeline's
+    # network guard never ran for it and the shared token was its only protection.
+    token = RuntimeConfig.internal_job_token!()
+    original = Application.get_env(:itsm_backend, :internal_allowed_cidrs)
+    Application.put_env(:itsm_backend, :internal_allowed_cidrs, ["127.0.0.0/8", "::1/128"])
+
+    on_exit(fn ->
+      if original,
+        do: Application.put_env(:itsm_backend, :internal_allowed_cidrs, original),
+        else: Application.delete_env(:itsm_backend, :internal_allowed_cidrs)
+    end)
+
+    header = [{"x-internal-token", token}]
+
+    assert {:ok, _socket} =
+             connect(InternalJobSocket, %{},
+               connect_info: %{x_headers: header, peer_data: %{address: {127, 0, 0, 1}}}
+             )
+
+    assert :error =
+             connect(InternalJobSocket, %{},
+               connect_info: %{x_headers: header, peer_data: %{address: {100, 101, 1, 2}}}
+             )
+
+    # A loopback peer that relays for someone else (a reverse proxy adds forwarding headers) is not the AI.
+    assert :error =
+             connect(InternalJobSocket, %{},
+               connect_info: %{
+                 x_headers: [{"x-forwarded-for", "100.101.1.2"} | header],
+                 peer_data: %{address: {127, 0, 0, 1}}
+               }
+             )
+  end
+
   test "AI progress is a validated hint and cannot finalize, alter the attempt or send arbitrary text",
        ctx do
     {:ok, processing} = Job.claim(ctx.job, 300)

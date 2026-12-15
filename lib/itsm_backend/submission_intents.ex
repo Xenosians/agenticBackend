@@ -139,7 +139,9 @@ defmodule ItsmBackend.SubmissionIntents do
          Enum.all?(
            ~w(dataset_sha256 preflight_sha256),
            &(is_binary(request[&1]) and Regex.match?(~r/\A[0-9a-f]{64}\z/, request[&1]))
-         ), do: {:ok, nil}, else: {:error, :invalid_intent}
+         ),
+       do: {:ok, nil},
+       else: {:error, :invalid_intent}
   end
 
   defp accepted_receipt(user, %{"kind" => "chat"} = row) do

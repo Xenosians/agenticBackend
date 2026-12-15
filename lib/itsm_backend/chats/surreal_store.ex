@@ -36,7 +36,8 @@ defmodule ItsmBackend.Chats.SurrealStore do
     ORDER BY pinned DESC, updated_at DESC;
     """
 
-    with {:ok, results} <- Surreal.query(statement, %{"user_id" => user_id, "archived_at" => nil}),
+    with {:ok, results} <-
+           Surreal.query(statement, %{"user_id" => user_id, "archived_at" => nil}),
          {:ok, rows} <- rows(results) do
       {:ok, rows || []}
     end

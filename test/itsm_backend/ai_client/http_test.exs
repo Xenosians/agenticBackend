@@ -377,6 +377,20 @@ defmodule ItsmBackend.AIClient.HTTPTest do
              HTTP.run("jdoe", "Check account.")
   end
 
+  test "integrations carries the internal token" do
+    Req.Test.expect(__MODULE__, fn conn ->
+      assert conn.request_path == "/v1/integrations"
+
+      assert Plug.Conn.get_req_header(conn, "x-internal-token") == [
+               ItsmBackend.RuntimeConfig.internal_job_token!()
+             ]
+
+      json_response(conn, 200, %{"integrations" => []})
+    end)
+
+    assert {:ok, %{"integrations" => []}} = HTTP.integrations()
+  end
+
   defp json_response(
          conn,
          status,

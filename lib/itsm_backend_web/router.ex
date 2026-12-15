@@ -7,11 +7,25 @@ defmodule ItsmBackendWeb.Router do
     plug :api_response_headers
   end
 
+  # Internal routes are for the local AI runtime; a peer outside the
+  # configured networks gets a 404 before authentication is even read.
+  pipeline :internal do
+    plug ItsmBackendWeb.InternalOnly
+  end
+
   # JSON from this API is private to the signed-in browser: never cached, never
-  # content-sniffed and never framed.
+  # content-sniffed, never framed, and never downgraded to plain HTTP once a
+  # browser has seen it over the tailnet.
   defp api_response_headers(conn, _opts) do
     conn
-    |> put_secure_browser_headers(%{"x-frame-options" => "DENY"})
+    |> put_secure_browser_headers(%{
+      "x-frame-options" => "DENY",
+      "referrer-policy" => "no-referrer",
+      "permissions-policy" =>
+        "camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), bluetooth=()",
+      "cross-origin-opener-policy" => "same-origin",
+      "strict-transport-security" => "max-age=31536000"
+    })
     |> put_resp_header("cache-control", "no-store")
   end
 
@@ -139,30 +153,37 @@ defmodule ItsmBackendWeb.Router do
 
     # ----------------------------------------------------------
     # Internal AI -> Phoenix durable-job protocol
+    #
+    # Mounted under a nested scope so every route passes the
+    # loopback/network guard before its controller reads the token.
     # ----------------------------------------------------------
 
-    # Internal trusted account provisioning -> encrypted SurrealDB storage.
-    post "/internal/v1/provisioned-accounts",
-         ProvisionedAccountController,
-         :create
+    scope "/internal" do
+      pipe_through :internal
 
-    post "/internal/v1/provisioned-mailboxes", ProvisionedMailboxController, :create
+      # Internal trusted account provisioning -> encrypted SurrealDB storage.
+      post "/v1/provisioned-accounts",
+           ProvisionedAccountController,
+           :create
 
-    # Approved AI notification -> durable mail outbox (queued, not delivered).
-    post "/internal/v1/notifications", UserNotificationController, :create
+      post "/v1/provisioned-mailboxes", ProvisionedMailboxController, :create
 
-    # Approved password reset -> encrypted temporary credential.
-    post "/internal/v1/directory-credentials", DirectoryCredentialController, :create
+      # Approved AI notification -> durable mail outbox (queued, not delivered).
+      post "/v1/notifications", UserNotificationController, :create
 
-    post "/internal/v1/jobs/:id/heartbeat",
-         JobHeartbeatController,
-         :heartbeat
+      # Approved password reset -> encrypted temporary credential.
+      post "/v1/directory-credentials", DirectoryCredentialController, :create
 
-    post "/internal/v1/jobs/:id/metrics", JobMetricController, :create
+      post "/v1/jobs/:id/heartbeat",
+           JobHeartbeatController,
+           :heartbeat
 
-    post "/internal/v1/jobs/:id/completion",
-         JobCompletionController,
-         :complete
+      post "/v1/jobs/:id/metrics", JobMetricController, :create
+
+      post "/v1/jobs/:id/completion",
+           JobCompletionController,
+           :complete
+    end
   end
 
   if Application.compile_env(:itsm_backend, :dev_routes, false) do

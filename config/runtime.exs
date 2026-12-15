@@ -93,6 +93,12 @@ parse_bind_ip = fn variable, value ->
   end
 end
 
+# Request parameters can contain credentials. The development endpoint echoes
+# controller parameters at debug level, so non-test environments run at info.
+if config_env() != :test do
+  config :logger, level: :info
+end
+
 # ------------------------------------------------------------
 # Phoenix server
 # ------------------------------------------------------------
@@ -287,6 +293,43 @@ case {
            :cors,
            allowed_origins: origins
 end
+
+# ------------------------------------------------------------
+# HTTP Host allowlist
+#
+# A request whose Host header is not listed never reaches the
+# router. Empty means "not enforced" (test and embedded use);
+# production derives the list from PHX_PUBLIC_URL when the
+# operator does not supply ALLOWED_HOSTS.
+# ------------------------------------------------------------
+
+allowed_hosts =
+  (System.get_env("ALLOWED_HOSTS") || "")
+  |> String.split(",", trim: true)
+  |> Enum.map(&String.trim/1)
+  |> Enum.reject(&(&1 == ""))
+
+# Tests always run with the guard disabled, even when a deployment .env was
+# sourced for the SurrealDB settings; the guard's own tests set an allowlist
+# explicitly.
+if config_env() != :test and allowed_hosts != [] do
+  config :itsm_backend, :allowed_hosts, allowed_hosts
+end
+
+# ------------------------------------------------------------
+# Internal AI -> Phoenix routes
+#
+# These routes carry a shared token and must not be reachable
+# through a public reverse proxy. The default is loopback only;
+# a multi-host deployment names its own networks explicitly.
+# ------------------------------------------------------------
+
+config :itsm_backend,
+       :internal_allowed_cidrs,
+       (System.get_env("INTERNAL_ALLOWED_CIDRS") || "127.0.0.0/8,::1/128")
+       |> String.split(",", trim: true)
+       |> Enum.map(&String.trim/1)
+       |> Enum.reject(&(&1 == ""))
 
 # ------------------------------------------------------------
 # SurrealDB
@@ -634,4 +677,10 @@ if config_env() == :prod do
            port: port
          ],
          secret_key_base: secret_key_base
+
+  # Without an explicit allowlist, the deployment's public host is
+  # the only Host value that reaches the router.
+  if System.get_env("ALLOWED_HOSTS") in [nil, ""] do
+    config :itsm_backend, :allowed_hosts, [public_url.host]
+  end
 end

@@ -230,8 +230,8 @@ defmodule ItsmBackendWeb.TopologyControllerTest do
     topology_id = saved["topology_id"]
 
     assert_receive {:engineering_request, @drift_path,
-                    %{"topology_id" => ^topology_id, "version" => 1, "topology" => @design} = body,
-                    ["engineering-test-internal"]}
+                    %{"topology_id" => ^topology_id, "version" => 1, "topology" => @design} =
+                      body, ["engineering-test-internal"]}
 
     assert map_size(body) == 3
     assert report["topology_id"] == topology_id and report["topology_version"] == 1

@@ -251,6 +251,7 @@ defmodule ItsmBackend.AIClient.HTTP do
 
     case Transport.get(
            "#{config.base_url}/v1/integrations",
+           headers: [{"x-internal-token", RuntimeConfig.internal_job_token!()}],
            receive_timeout: config.health_timeout_ms,
            retry: false
          ) do

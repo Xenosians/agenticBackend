@@ -6,7 +6,9 @@ defmodule ItsmBackendWeb.Endpoint do
     store: :cookie,
     key: "_itsm_backend_key",
     signing_salt: "Qt8cTnFh",
-    same_site: "Lax"
+    same_site: "Lax",
+    secure: true,
+    http_only: true
   ]
 
   socket "/socket", ItsmBackendWeb.UserSocket,
@@ -17,7 +19,7 @@ defmodule ItsmBackendWeb.Endpoint do
     longpoll: false
 
   socket "/ai_socket", ItsmBackendWeb.InternalJobSocket,
-    websocket: [connect_info: [:x_headers]],
+    websocket: [connect_info: [:x_headers, :peer_data]],
     longpoll: false
 
   socket "/live",
@@ -56,6 +58,9 @@ defmodule ItsmBackendWeb.Endpoint do
       :endpoint
     ]
 
+  # The API answers only for the host names this deployment serves.
+  plug ItsmBackendWeb.HostAllowlist
+
   # ------------------------------------------------------------
   # Browser frontend boundary
   #
@@ -80,10 +85,13 @@ defmodule ItsmBackendWeb.Endpoint do
     ],
     credentials: true
 
+  # JSON bodies only (security review, 15 Dec 2026): forms and multipart are refused with 415 before parsing
+  # (login CSRF, temporary files on the unauthenticated path). The size limit stays Plug's 8 MB: a 2 MB dataset
+  # document arrives as base64 or JSON-escaped text inside one JSON request.
+  plug ItsmBackendWeb.JsonBodiesOnly
+
   plug Plug.Parsers,
     parsers: [
-      :urlencoded,
-      :multipart,
       :json
     ],
     pass: [

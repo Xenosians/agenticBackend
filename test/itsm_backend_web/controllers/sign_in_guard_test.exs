@@ -56,6 +56,32 @@ defmodule ItsmBackendWeb.SignInGuardTest do
     |> post(~p"/api/v1/auth/login", %{"email" => email, "password" => password})
   end
 
+  test "a cross-site form cannot sign anyone in: the API accepts only JSON bodies" do
+    # Security review, 15 Dec 2026 (login CSRF): a page on another site could auto-submit an HTML form to the
+    # sign-in route with the attacker's credentials and swap the owner's session cookie. Browsers can send forms
+    # only as urlencoded, multipart or text/plain; the API takes JSON alone, so such a post never reaches sign-in.
+    account = active_account()
+
+    form =
+      "email=#{URI.encode_www_form(account.email)}&password=#{URI.encode_www_form(account.password)}"
+
+    for type <- [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data; boundary=x",
+          "text/plain"
+        ] do
+      refused =
+        build_conn()
+        |> put_req_header("content-type", type)
+        |> post(~p"/api/v1/auth/login", form)
+
+      assert refused.status == 415, type
+      refute Map.has_key?(refused.resp_cookies, RuntimeConfig.auth!().cookie_name)
+    end
+
+    assert json_response(sign_in(account.email, account.password), 200)
+  end
+
   test "an account is locked after repeated wrong passwords, even for the right one" do
     account = active_account()
 

@@ -10,6 +10,11 @@ defmodule ItsmBackend.Application do
         _type,
         _args
       ) do
+    # `mix run` starts the logger before application configuration is applied
+    # in this environment; enforce the configured level so request parameters
+    # are never emitted at debug.
+    Logger.configure(level: Application.get_env(:logger, :level, :info))
+
     children =
       [
         ItsmBackendWeb.Telemetry,
