@@ -27,6 +27,48 @@ defmodule ItsmBackend.Chats do
     with {:ok, stored} <- SurrealStore.create(chat), do: public_chat(stored)
   end
 
+  @doc """
+  The account's chat with exactly this id, created on first use (owner, 15 Dec 2026: ticket auto-work).
+
+  The ticket queue names a deterministic chat id per claimed attempt, so a retried dispatch reuses the same chat
+  instead of opening a second one. An id that already belongs to another account is never used.
+  """
+  def ensure(user, chat_id, title) when is_binary(chat_id) do
+    if Regex.match?(~r/\A[0-9a-f]{32}\z/, chat_id) do
+      case get_authorized(user, chat_id) do
+        {:ok, chat} -> {:ok, chat}
+        {:error, :not_found} -> create_with_id(user, chat_id, title)
+        {:error, _} = error -> error
+      end
+    else
+      {:error, :invalid_chat_id}
+    end
+  end
+
+  defp create_with_id(user, chat_id, title) do
+    now = now()
+
+    chat = %{
+      "chat_id" => chat_id,
+      "user_id" => user["user_id"],
+      "title" => normalize_title(title),
+      "title_source" => "manual",
+      "pinned" => false,
+      "created_at" => now,
+      "updated_at" => now,
+      "archived_at" => nil
+    }
+
+    case SurrealStore.create(chat) do
+      {:ok, stored} when is_map(stored) ->
+        public_chat(stored)
+
+      # A concurrent create of the same id: read back the stored owner, never trust it blindly.
+      _ ->
+        get_authorized(user, chat_id)
+    end
+  end
+
   def list(user) do
     with {:ok, chats} <- SurrealStore.list_for_user(user["user_id"]),
          {:ok, working} <- SurrealStore.working_chat_ids(user["user_id"]) do

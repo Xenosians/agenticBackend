@@ -31,6 +31,7 @@ defmodule ItsmBackend.Application do
         ItsmBackend.AIClient.Transport
       ] ++
         queue_worker_children() ++
+        ticket_queue_dispatcher_children() ++
         mail_outbox_worker_children() ++
         [
           ItsmBackendWeb.Endpoint
@@ -66,6 +67,21 @@ defmodule ItsmBackend.Application do
           ]
         }
       ]
+    else
+      []
+    end
+  end
+
+  # ------------------------------------------------------------
+  # Ticket auto-work dispatcher: turns the AI's ticket-queue claims into
+  # durable jobs (owner, 15 Dec 2026). Only useful with the queue worker.
+  # ------------------------------------------------------------
+
+  defp ticket_queue_dispatcher_children do
+    config = RuntimeConfig.ticket_queue_dispatcher!()
+
+    if config.enabled and RuntimeConfig.queue_worker!().enabled do
+      [{ItsmBackend.Jobs.TicketQueueDispatcher, [poll_interval_ms: config.poll_interval_ms]}]
     else
       []
     end

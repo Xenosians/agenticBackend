@@ -175,10 +175,26 @@ defmodule ItsmBackend.AIClient do
               {:ok, map()}
               | {:error, term()}
 
+  # The owner's ticket auto-work queue (owner, 15 Dec 2026). The AI owns the queue; Phoenix leases the next due
+  # entry (`%{"claim" => nil}` while the queue is off, paused or empty), binds the durable job it created for
+  # that claim, or releases a claim it could not turn into a job. Internal token only; nothing is public.
+  @callback ticket_queue_claim() :: {:ok, map()} | {:error, term()}
+  @callback ticket_queue_bind(
+              claim_token :: String.t(),
+              job_id :: String.t(),
+              chat_id :: String.t()
+            ) ::
+              {:ok, map()} | {:error, term()}
+  @callback ticket_queue_release(claim_token :: String.t(), reason :: String.t()) ::
+              {:ok, map()} | {:error, term()}
+
   @optional_callbacks cancel_job: 2,
                       automation_board: 1,
                       automation_command: 3,
                       check_workflow: 1,
+                      ticket_queue_claim: 0,
+                      ticket_queue_bind: 3,
+                      ticket_queue_release: 2,
                       proxmox_overview: 1,
                       proxmox_health: 1,
                       proxmox_propose: 2,

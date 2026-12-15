@@ -272,6 +272,33 @@ defmodule ItsmBackend.RuntimeConfig do
   end
 
   # ------------------------------------------------------------
+  # Ticket auto-work dispatcher (owner, 15 Dec 2026)
+  # ------------------------------------------------------------
+
+  @type ticket_queue_dispatcher_config :: %{enabled: boolean(), poll_interval_ms: pos_integer()}
+
+  @doc """
+  Whether Phoenix asks the AI's ticket queue for work, and how often. Absent means off. The queue itself stays
+  off until its owner turns auto-work on, so an enabled dispatcher with an idle queue creates nothing.
+  """
+  @spec ticket_queue_dispatcher!() :: ticket_queue_dispatcher_config()
+  def ticket_queue_dispatcher! do
+    case Application.fetch_env(:itsm_backend, :ticket_queue_dispatcher) do
+      :error ->
+        %{enabled: false, poll_interval_ms: 15_000}
+
+      {:ok, _} ->
+        config = fetch_keyword_config!(:ticket_queue_dispatcher)
+
+        %{
+          enabled: fetch_boolean!(config, :enabled, :ticket_queue_dispatcher),
+          poll_interval_ms:
+            fetch_positive_integer!(config, :poll_interval_ms, :ticket_queue_dispatcher)
+        }
+    end
+  end
+
+  # ------------------------------------------------------------
   # AI service
   # ------------------------------------------------------------
 

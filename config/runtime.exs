@@ -205,6 +205,22 @@ else
 end
 
 # ------------------------------------------------------------
+# Ticket auto-work dispatcher
+# ------------------------------------------------------------
+
+# Ticket auto-work (owner, 15 Dec 2026): Phoenix asks the AI's ticket queue for
+# one due ticket per poll and creates its durable job. Off unless enabled; the
+# queue itself stays off until its owner turns auto-work on.
+ticket_queue_dispatcher_enabled =
+  System.get_env("TICKET_QUEUE_DISPATCHER_ENABLED") ||
+    if(config_env() == :dev, do: "true", else: "false")
+
+config :itsm_backend,
+       :ticket_queue_dispatcher,
+       enabled: ticket_queue_dispatcher_enabled,
+       poll_interval_ms: System.get_env("TICKET_QUEUE_DISPATCHER_POLL_MS") || "15000"
+
+# ------------------------------------------------------------
 # Task-completion mail lifecycle
 # ------------------------------------------------------------
 
@@ -414,7 +430,14 @@ end
 # Browser application identity / session configuration
 # ------------------------------------------------------------
 
-auth_registration_enabled = System.get_env("AUTH_REGISTRATION_ENABLED") || "true"
+# Open sign-up is off in production unless the deployment turns it on: every
+# account can run Janus's tools, so an internet-facing service must not let
+# anyone register (security review, 15 Dec 2026). Development and tests keep it
+# on for the onboarding journeys; AUTH_REGISTRATION_ENABLED overrides both.
+auth_registration_enabled =
+  System.get_env("AUTH_REGISTRATION_ENABLED") ||
+    if(config_env() == :prod, do: "false", else: "true")
+
 auth_session_ttl = System.get_env("AUTH_SESSION_TTL_SECONDS") || "604800"
 auth_verification_ttl = System.get_env("AUTH_VERIFICATION_TTL_SECONDS") || "86400"
 # Wait before another verification email; it doubles after each one, up to the maximum.

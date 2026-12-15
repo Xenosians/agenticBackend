@@ -373,6 +373,39 @@ defmodule ItsmBackend.AIClient.HTTP do
     end
   end
 
+  # ------------------------------------------------------------
+  # Ticket auto-work queue (owner, 15 Dec 2026): one bounded attempt each. A lost
+  # claim reply is recovered by the AI (the claim expires and comes back with the
+  # same submission id), so nothing here is retried.
+  # ------------------------------------------------------------
+
+  @impl true
+  def ticket_queue_claim, do: ticket_queue_post("claim", %{})
+
+  @impl true
+  def ticket_queue_bind(claim_token, job_id, chat_id),
+    do: ticket_queue_post("bind", %{claim_token: claim_token, job_id: job_id, chat_id: chat_id})
+
+  @impl true
+  def ticket_queue_release(claim_token, reason),
+    do: ticket_queue_post("release", %{claim_token: claim_token, reason: reason})
+
+  defp ticket_queue_post(action, body) do
+    config = RuntimeConfig.ai_service!()
+
+    case Transport.post(
+           "#{config.base_url}/internal/v1/ticket-queue/#{action}",
+           headers: [{"x-internal-token", RuntimeConfig.internal_job_token!()}],
+           json: body,
+           receive_timeout: config.health_timeout_ms,
+           retry: false
+         ) do
+      {:ok, %{status: status, body: body}} when status in 200..299 -> {:ok, body}
+      {:ok, %{status: status, body: body}} -> {:error, {:ai_service_error, status, body}}
+      {:error, reason} -> {:error, {:request_failed, reason}}
+    end
+  end
+
   @impl true
   def assets_overview(owner, filters), do: work_overview("assets", owner, filters)
 
