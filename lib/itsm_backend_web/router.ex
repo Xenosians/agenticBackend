@@ -66,6 +66,12 @@ defmodule ItsmBackendWeb.Router do
     post "/v1/automation/pause", AutomationController, :pause
     post "/v1/automation/resume", AutomationController, :resume
     post "/v1/automation/undo", AutomationController, :undo
+    get "/v1/ticket-queue", TicketQueueController, :status
+    post "/v1/ticket-queue/config", TicketQueueController, :config
+    post "/v1/ticket-queue/enqueue", TicketQueueController, :enqueue
+    post "/v1/ticket-queue/entries/retry", TicketQueueController, :retry
+    post "/v1/ticket-queue/entries/cancel", TicketQueueController, :cancel
+    post "/v1/ticket-queue/entries/complete", TicketQueueController, :complete
     get "/v1/tickets/overview", WorkOverviewController, :tickets
     get "/v1/assets/overview", WorkOverviewController, :assets
     get "/v1/tickets/:key/work-plan", WorkOverviewController, :work_plan

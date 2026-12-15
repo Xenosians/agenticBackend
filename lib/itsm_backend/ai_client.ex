@@ -188,6 +188,13 @@ defmodule ItsmBackend.AIClient do
   @callback ticket_queue_release(claim_token :: String.t(), reason :: String.t()) ::
               {:ok, map()} | {:error, term()}
 
+  # The owner's Auto-work panel: the queue's state and entries, and one change (`command` is "config",
+  # "enqueue", "retry", "cancel" or "complete"; `body` holds only that command's checked fields). The AI answers
+  # only for the machine owner.
+  @callback ticket_queue_status(owner :: String.t()) :: {:ok, map()} | {:error, term()}
+  @callback ticket_queue_command(owner :: String.t(), command :: String.t(), body :: map()) ::
+              {:ok, map()} | {:error, term()}
+
   @optional_callbacks cancel_job: 2,
                       automation_board: 1,
                       automation_command: 3,
@@ -195,6 +202,8 @@ defmodule ItsmBackend.AIClient do
                       ticket_queue_claim: 0,
                       ticket_queue_bind: 3,
                       ticket_queue_release: 2,
+                      ticket_queue_status: 1,
+                      ticket_queue_command: 3,
                       proxmox_overview: 1,
                       proxmox_health: 1,
                       proxmox_propose: 2,

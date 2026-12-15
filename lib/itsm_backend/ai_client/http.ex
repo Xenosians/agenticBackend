@@ -407,6 +407,50 @@ defmodule ItsmBackend.AIClient.HTTP do
   end
 
   @impl true
+  def ticket_queue_status(owner) do
+    config = RuntimeConfig.ai_service!()
+
+    case Transport.get(
+           "#{config.base_url}/internal/v1/ticket-queue",
+           headers: [{"x-internal-token", RuntimeConfig.internal_job_token!()}],
+           params: [owner: owner],
+           receive_timeout: config.run_timeout_ms,
+           retry: false
+         ) do
+      {:ok, %{status: status, body: body}} when status in 200..299 -> {:ok, body}
+      {:ok, %{status: status, body: body}} -> {:error, {:ai_service_error, status, body}}
+      {:error, reason} -> {:error, {:request_failed, reason}}
+    end
+  end
+
+  @ticket_queue_paths %{
+    "config" => "config",
+    "enqueue" => "enqueue",
+    "retry" => "entries/retry",
+    "cancel" => "entries/cancel",
+    "complete" => "entries/complete"
+  }
+
+  @impl true
+  def ticket_queue_command(owner, command, body) when is_map_key(@ticket_queue_paths, command) do
+    config = RuntimeConfig.ai_service!()
+
+    # One bounded attempt: a change to the owner's queue is never sent twice. An enqueue without a request drafts
+    # the plan with a model turn, so this waits as long as a run may.
+    case Transport.post(
+           "#{config.base_url}/internal/v1/ticket-queue/#{Map.fetch!(@ticket_queue_paths, command)}",
+           headers: [{"x-internal-token", RuntimeConfig.internal_job_token!()}],
+           json: Map.put(body, "owner", owner),
+           receive_timeout: config.run_timeout_ms,
+           retry: false
+         ) do
+      {:ok, %{status: status, body: body}} when status in 200..299 -> {:ok, body}
+      {:ok, %{status: status, body: body}} -> {:error, {:ai_service_error, status, body}}
+      {:error, reason} -> {:error, {:request_failed, reason}}
+    end
+  end
+
+  @impl true
   def assets_overview(owner, filters), do: work_overview("assets", owner, filters)
 
   @impl true
