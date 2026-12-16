@@ -490,11 +490,13 @@ config :itsm_backend,
        ai_context_enabled: System.get_env("AI_JOB_CONTEXT_ENABLED") || "false",
        ai_context_max_turns: System.get_env("AI_JOB_CONTEXT_MAX_TURNS") || "12"
 
-# Online guessing limits: failed sign-ins per account and per client address, and
-# password-reset requests per client address, within one rolling window.
+# Online guessing limits within one rolling window: failed sign-ins per account and client
+# address, per account over every client (a larger ceiling), and per client address; and
+# password-reset requests per client address.
 config :itsm_backend,
        :sign_in_guard,
        account_failures: System.get_env("AUTH_SIGN_IN_ACCOUNT_FAILURES") || "5",
+       account_ceiling: System.get_env("AUTH_SIGN_IN_ACCOUNT_CEILING") || "20",
        address_failures: System.get_env("AUTH_SIGN_IN_ADDRESS_FAILURES") || "20",
        reset_requests: System.get_env("AUTH_PASSWORD_RESET_REQUESTS") || "5",
        window_seconds: System.get_env("AUTH_SIGN_IN_WINDOW_SECONDS") || "900"

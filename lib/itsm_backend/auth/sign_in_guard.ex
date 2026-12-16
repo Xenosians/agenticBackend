@@ -2,19 +2,32 @@ defmodule ItsmBackend.Auth.SignInGuard do
   @moduledoc """
   Slows down password guessing and reset-mail flooding.
 
-  Failed sign-ins are counted per account (the hashed email key, so an address
-  without an account is counted the same way and nothing is revealed) and per
-  client address. Once either count reaches its limit within the window, sign-in
-  is refused before any password is checked, so a guess list that contains the
-  right password is still stopped. A successful sign-in clears its account's
-  count; a client's count only ages out. Password-reset requests are counted per
-  client address; past the limit the request is answered the same way but no
-  mail is sent.
+  Failed sign-ins are counted three ways, each within one rolling window:
+
+    * per account and client address (`account_failures`): one client guessing
+      one account's password is stopped there, without locking the account out
+      for its owner on another client (security review, 15 Dec 2026: five wrong
+      passwords from anyone used to lock the owner out);
+    * per account over every client (`account_ceiling`, larger): guessing spread
+      over many clients still meets a limit;
+    * per client address (`address_failures`): one client guessing across many
+      accounts is slowed down.
+
+  Accounts are keyed by the hashed email, so an address without an account is
+  counted the same way and nothing is revealed. Once a count reaches its limit,
+  sign-in is refused before any password is checked, so a guess list that
+  contains the right password is still stopped. A successful sign-in clears the
+  account's counts on every client; a client's own count only ages out.
+  Password-reset requests are counted per client address; past the limit the
+  request is answered the same way but no mail is sent.
 
   Each decision and its count happen in one serialized step, so concurrent
   guesses cannot slip past a limit. Counts live in this node's memory: they bound
   online guessing, they are not an audit record, and they start empty after a
-  restart. Limits come from configuration (the `AUTH_SIGN_IN_*` variables).
+  restart. Limits come from configuration (the `AUTH_SIGN_IN_*` variables). The
+  client address is the proxy-corrected one (`ItsmBackendWeb.ClientAddress`):
+  behind a proxy that is not listed in `TRUSTED_PROXIES` every client shares the
+  proxy's address.
   """
 
   use GenServer
@@ -44,7 +57,7 @@ defmodule ItsmBackend.Auth.SignInGuard do
     GenServer.call(__MODULE__, {:record_failure, account_key, address})
   end
 
-  @doc "A successful sign-in clears its account's failures; the client's count only ages out."
+  @doc "A successful sign-in clears its account's failures on every client; a client's count only ages out."
   @spec record_success(String.t()) :: :ok
   def record_success(account_key) do
     GenServer.call(__MODULE__, {:record_success, account_key})
@@ -77,10 +90,11 @@ defmodule ItsmBackend.Auth.SignInGuard do
     now = now()
 
     seconds =
-      max(
-        wait(counts, {:account, account_key}, config.account_failures, config, now),
+      Enum.max([
+        wait(counts, {:account, account_key, address}, config.account_failures, config, now),
+        wait(counts, {:account, account_key}, config.account_ceiling, config, now),
         wait(counts, {:address, address}, config.address_failures, config, now)
-      )
+      ])
 
     {:reply, decision(seconds), counts}
   end
@@ -91,6 +105,7 @@ defmodule ItsmBackend.Auth.SignInGuard do
 
     counts =
       counts
+      |> count({:account, account_key, address}, config, now)
       |> count({:account, account_key}, config, now)
       |> count({:address, address}, config, now)
 
@@ -98,7 +113,15 @@ defmodule ItsmBackend.Auth.SignInGuard do
   end
 
   def handle_call({:record_success, account_key}, _from, counts) do
-    {:reply, :ok, Map.delete(counts, {:account, account_key})}
+    counts =
+      counts
+      |> Map.reject(fn
+        {{:account, ^account_key}, _moments} -> true
+        {{:account, ^account_key, _address}, _moments} -> true
+        _other -> false
+      end)
+
+    {:reply, :ok, counts}
   end
 
   def handle_call({:reserve_reset_request, address}, _from, counts) do
@@ -151,7 +174,14 @@ defmodule ItsmBackend.Auth.SignInGuard do
 
   # Newest first, bounded by the largest limit so a flood never grows a key without bound.
   defp count(counts, key, config, now) do
-    keep = Enum.max([config.account_failures, config.address_failures, config.reset_requests])
+    keep =
+      Enum.max([
+        config.account_failures,
+        config.account_ceiling,
+        config.address_failures,
+        config.reset_requests
+      ])
+
     Map.put(counts, key, Enum.take([now | recent(counts, key, config.window_seconds, now)], keep))
   end
 

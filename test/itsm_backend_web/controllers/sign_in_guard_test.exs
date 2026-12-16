@@ -17,6 +17,7 @@ defmodule ItsmBackendWeb.SignInGuardTest do
 
   @limits [
     account_failures: 3,
+    account_ceiling: 5,
     address_failures: 6,
     reset_requests: 2,
     window_seconds: 300
@@ -139,6 +140,49 @@ defmodule ItsmBackendWeb.SignInGuardTest do
     SignInGuard.age(300)
 
     assert json_response(sign_in(account.email, account.password), 200)
+  end
+
+  test "wrong passwords from one client do not lock the account out for another client" do
+    # Security review, 15 Dec 2026: anyone who knew the owner's address could lock the owner out with five wrong
+    # passwords. The account's failures now count per client, so the guesser's client is locked, not the owner's.
+    account = active_account()
+
+    for _ <- 1..3 do
+      assert json_response(sign_in(account.email, "wrong password guess", {10, 0, 0, 1}), 401)
+    end
+
+    assert json_response(sign_in(account.email, account.password, {10, 0, 0, 1}), 429)
+    assert json_response(sign_in(account.email, account.password, {10, 0, 0, 9}), 200)
+  end
+
+  test "guessing spread over many clients still meets the account-wide ceiling" do
+    account = active_account()
+
+    for {address, times} <- [{{10, 0, 1, 1}, 2}, {{10, 0, 1, 2}, 2}, {{10, 0, 1, 3}, 1}],
+        _ <- 1..times do
+      assert json_response(sign_in(account.email, "wrong password guess", address), 401)
+    end
+
+    refused = json_response(sign_in(account.email, account.password, {10, 0, 1, 4}), 429)
+    assert refused["error"] == "sign_in_rate_limited"
+  end
+
+  test "a successful sign-in clears the account's failures from every client" do
+    account = active_account()
+
+    for address <- [{10, 0, 2, 1}, {10, 0, 2, 2}],
+        _ <- 1..2 do
+      assert json_response(sign_in(account.email, "wrong password guess", address), 401)
+    end
+
+    assert json_response(sign_in(account.email, account.password, {10, 0, 2, 3}), 200)
+
+    # The ceiling counts from zero again, and each client's own count is cleared too.
+    for _ <- 1..2 do
+      assert json_response(sign_in(account.email, "wrong password guess", {10, 0, 2, 1}), 401)
+    end
+
+    assert json_response(sign_in(account.email, account.password, {10, 0, 2, 1}), 200)
   end
 
   test "repeated reset requests stay silent but stop sending mail" do

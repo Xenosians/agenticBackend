@@ -629,15 +629,20 @@ defmodule ItsmBackend.RuntimeConfig do
 
   @spec sign_in_guard!() :: %{
           account_failures: pos_integer(),
+          account_ceiling: pos_integer(),
           address_failures: pos_integer(),
           reset_requests: pos_integer(),
           window_seconds: pos_integer()
         }
   def sign_in_guard! do
     config = fetch_keyword_config!(:sign_in_guard)
+    account_failures = fetch_positive_integer!(config, :account_failures, :sign_in_guard)
 
     %{
-      account_failures: fetch_positive_integer!(config, :account_failures, :sign_in_guard),
+      account_failures: account_failures,
+      # Failures of one account over every client; never below the per-client limit.
+      account_ceiling:
+        max(fetch_positive_integer!(config, :account_ceiling, :sign_in_guard), account_failures),
       address_failures: fetch_positive_integer!(config, :address_failures, :sign_in_guard),
       reset_requests: fetch_positive_integer!(config, :reset_requests, :sign_in_guard),
       window_seconds: fetch_positive_integer!(config, :window_seconds, :sign_in_guard)
