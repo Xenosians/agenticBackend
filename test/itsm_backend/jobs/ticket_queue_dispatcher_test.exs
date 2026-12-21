@@ -18,11 +18,19 @@ defmodule ItsmBackend.Jobs.TicketQueueDispatcherTest do
   alias ItsmBackendWeb.AuthTestSupport
 
   setup do
-    keys = [:ai_client, :ticket_queue_test_pid, :ticket_queue_claim, :ticket_queue_bind]
+    keys = [
+      :ai_client,
+      :ticket_queue_test_pid,
+      :ticket_queue_claim,
+      :ticket_queue_bind,
+      :ticket_queue_chats_to_clear
+    ]
+
     previous = Map.new(keys, &{&1, Application.fetch_env(:itsm_backend, &1)})
     Application.put_env(:itsm_backend, :ai_client, __MODULE__)
     Application.put_env(:itsm_backend, :ticket_queue_test_pid, self())
     Application.delete_env(:itsm_backend, :ticket_queue_bind)
+    Application.delete_env(:itsm_backend, :ticket_queue_chats_to_clear)
 
     on_exit(fn ->
       Enum.each(previous, fn
@@ -72,6 +80,18 @@ defmodule ItsmBackend.Jobs.TicketQueueDispatcherTest do
   def ticket_queue_release(claim_token, reason) do
     notify({:release, claim_token, reason})
     {:ok, %{"state" => "queued"}}
+  end
+
+  @impl true
+  def ticket_queue_chats_to_clear do
+    notify({:chats_requested})
+    Application.get_env(:itsm_backend, :ticket_queue_chats_to_clear, {:ok, %{"chats" => []}})
+  end
+
+  @impl true
+  def ticket_queue_chat_cleared(entry_id, chat_id, outcome) do
+    notify({:chat_cleared, entry_id, chat_id, outcome})
+    {:ok, %{"chat_clear" => "done"}}
   end
 
   defp notify(message),
@@ -197,5 +217,100 @@ defmodule ItsmBackend.Jobs.TicketQueueDispatcherTest do
     assert_receive {:claim_requested}, 1_000
     assert_receive {:claim_requested}, 1_000
     assert Process.alive?(pid)
+  end
+
+  # ---------------------------------------------------------------- clearing finished chats
+  # Owner, 21 Dec 2026: "if janus succeed then clear the chat on auto ticketing (what i meant by auto is janus auto
+  # delegate everything) and also the jira ticket". The AI lists the auto-work chats of tickets Janus finished on its
+  # own; Phoenix archives each one (the chat leaves the sidebar, its record stays) and reports the outcome once.
+
+  defp auto_work_chat(identity, key) do
+    chat_id = random_hex(16)
+    {:ok, chat} = Chats.ensure(identity.user, chat_id, "Ticket #{key} (auto-work)")
+    chat
+  end
+
+  defp listed(identity, chat, key \\ "SUP-60") do
+    %{
+      "entry_id" => "a1b2c3d4e5f6",
+      "chat_id" => chat["chat_id"],
+      "owner" => identity.user["user_id"],
+      "ticket_key" => key
+    }
+  end
+
+  test "a chat of a ticket Janus finished on its own is archived and reported once",
+       %{identity: identity} do
+    chat = auto_work_chat(identity, "SUP-60")
+    row = listed(identity, chat)
+    Application.put_env(:itsm_backend, :ticket_queue_chats_to_clear, {:ok, %{"chats" => [row]}})
+
+    assert TicketQueueDispatcher.clear_finished_chats() == {:cleared, 1}
+    chat_id = chat["chat_id"]
+    assert_received {:chat_cleared, "a1b2c3d4e5f6", ^chat_id, "cleared"}
+    {:ok, chats} = Chats.list(identity.user)
+    refute Enum.any?(chats, &(&1["chat_id"] == chat_id))
+  end
+
+  test "a chat that no longer exists is reported gone" do
+    identity = AuthTestSupport.authenticated_identity!()
+
+    row = %{
+      "entry_id" => "a1b2c3d4e5f6",
+      "chat_id" => random_hex(16),
+      "owner" => identity.user["user_id"],
+      "ticket_key" => "SUP-60"
+    }
+
+    Application.put_env(:itsm_backend, :ticket_queue_chats_to_clear, {:ok, %{"chats" => [row]}})
+    assert TicketQueueDispatcher.clear_finished_chats() == {:cleared, 0}
+    chat_id = row["chat_id"]
+    assert_received {:chat_cleared, "a1b2c3d4e5f6", ^chat_id, "gone"}
+  end
+
+  test "a chat that is not this ticket's auto-work chat of the owner is never archived",
+       %{identity: identity} do
+    other = AuthTestSupport.authenticated_identity!()
+    # Another account's chat, a chat with the wrong ticket, and an ordinary chat of the owner.
+    foreign = auto_work_chat(other, "SUP-60")
+    wrong_ticket = auto_work_chat(identity, "SUP-61")
+    ordinary = identity.chat
+
+    rows = [listed(identity, foreign), listed(identity, wrong_ticket), listed(identity, ordinary)]
+    Application.put_env(:itsm_backend, :ticket_queue_chats_to_clear, {:ok, %{"chats" => rows}})
+
+    assert TicketQueueDispatcher.clear_finished_chats() == {:cleared, 0}
+
+    for chat <- [foreign, wrong_ticket, ordinary] do
+      chat_id = chat["chat_id"]
+      assert_received {:chat_cleared, "a1b2c3d4e5f6", ^chat_id, "refused"}
+    end
+
+    {:ok, own} = Chats.list(identity.user)
+    assert Enum.any?(own, &(&1["chat_id"] == wrong_ticket["chat_id"]))
+    assert Enum.any?(own, &(&1["chat_id"] == ordinary["chat_id"]))
+    {:ok, theirs} = Chats.list(other.user)
+    assert Enum.any?(theirs, &(&1["chat_id"] == foreign["chat_id"]))
+  end
+
+  test "a malformed row is skipped and nothing is reported for it", %{identity: identity} do
+    rows = [
+      %{"entry_id" => "x", "chat_id" => "y", "owner" => identity.user["user_id"]},
+      "not a map"
+    ]
+
+    Application.put_env(:itsm_backend, :ticket_queue_chats_to_clear, {:ok, %{"chats" => rows}})
+    assert TicketQueueDispatcher.clear_finished_chats() == {:cleared, 0}
+    refute_received {:chat_cleared, _, _, _}
+  end
+
+  test "an AI that cannot list chats clears nothing" do
+    Application.put_env(:itsm_backend, :ticket_queue_chats_to_clear, {:error, :econnrefused})
+    assert TicketQueueDispatcher.clear_finished_chats() == {:error, :chats_unavailable}
+  end
+
+  test "each tick also clears finished chats" do
+    start_supervised!({TicketQueueDispatcher, [poll_interval_ms: 50]})
+    assert_receive {:chats_requested}, 1_000
   end
 end

@@ -390,6 +390,14 @@ defmodule ItsmBackend.AIClient.HTTP do
   def ticket_queue_release(claim_token, reason),
     do: ticket_queue_post("release", %{claim_token: claim_token, reason: reason})
 
+  @impl true
+  def ticket_queue_chats_to_clear, do: ticket_queue_post("chats-to-clear", %{})
+
+  @impl true
+  def ticket_queue_chat_cleared(entry_id, chat_id, outcome),
+    do:
+      ticket_queue_post("chat-cleared", %{entry_id: entry_id, chat_id: chat_id, outcome: outcome})
+
   defp ticket_queue_post(action, body) do
     config = RuntimeConfig.ai_service!()
 

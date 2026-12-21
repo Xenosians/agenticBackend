@@ -188,6 +188,16 @@ defmodule ItsmBackend.AIClient do
   @callback ticket_queue_release(claim_token :: String.t(), reason :: String.t()) ::
               {:ok, map()} | {:error, term()}
 
+  # Owner, 21 Dec 2026: "if janus succeed then clear the chat on auto ticketing ... and also the jira ticket". The
+  # AI lists the auto-work chats of tickets Janus finished entirely on its own; Phoenix archives each one and
+  # reports `cleared`, `gone` or `refused` once. Internal token only.
+  @callback ticket_queue_chats_to_clear() :: {:ok, map()} | {:error, term()}
+  @callback ticket_queue_chat_cleared(
+              entry_id :: String.t(),
+              chat_id :: String.t(),
+              outcome :: String.t()
+            ) :: {:ok, map()} | {:error, term()}
+
   # The owner's Auto-work panel: the queue's state and entries, and one change (`command` is "config",
   # "enqueue", "retry", "cancel" or "complete"; `body` holds only that command's checked fields). The AI answers
   # only for the machine owner.
@@ -202,6 +212,8 @@ defmodule ItsmBackend.AIClient do
                       ticket_queue_claim: 0,
                       ticket_queue_bind: 3,
                       ticket_queue_release: 2,
+                      ticket_queue_chats_to_clear: 0,
+                      ticket_queue_chat_cleared: 3,
                       ticket_queue_status: 1,
                       ticket_queue_command: 3,
                       proxmox_overview: 1,

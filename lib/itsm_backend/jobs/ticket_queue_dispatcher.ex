@@ -43,6 +43,7 @@ defmodule ItsmBackend.Jobs.TicketQueueDispatcher do
   @impl true
   def handle_info(:tick, state) do
     _ = dispatch_once()
+    _ = clear_finished_chats()
     Process.send_after(self(), :tick, state.poll_interval_ms)
     {:noreply, state}
   end
@@ -175,6 +176,74 @@ defmodule ItsmBackend.Jobs.TicketQueueDispatcher do
 
     Logger.info("ticket queue claim released reason=#{reason}")
     {:released, reason}
+  end
+
+  # ------------------------------------------------------------ clearing finished chats
+
+  @doc """
+  Archive the auto-work chats of tickets Janus finished entirely on its own (owner, 21 Dec 2026: "if janus succeed
+  then clear the chat on auto ticketing (what i meant by auto is janus auto delegate everything) and also the jira
+  ticket"). The ticket itself is closed by the AI's queue, its evidence comment kept.
+
+  Each listed chat is archived only when it belongs to the listed owner and is that ticket's own auto-work chat
+  (the title the dispatcher gave it), so an ordinary chat or another account's chat is never touched. Archiving
+  hides the chat from the sidebar and keeps its record; a chat with a turn still running is refused by `Chats`.
+  Every decided chat is reported once: `cleared`, `gone` (no such chat) or `refused`. Returns `{:cleared, count}`
+  or `{:error, :chats_unavailable}`; never raises.
+  """
+  def clear_finished_chats do
+    client = RuntimeConfig.ai_client!()
+
+    if function_exported?(client, :ticket_queue_chats_to_clear, 0) do
+      case client.ticket_queue_chats_to_clear() do
+        {:ok, %{"chats" => rows}} when is_list(rows) ->
+          {:cleared, Enum.count(rows, &(clear_one(client, &1) == "cleared"))}
+
+        {:ok, _other} ->
+          {:cleared, 0}
+
+        {:error, reason} ->
+          Logger.debug("ticket queue chats unavailable: #{inspect(reason) |> short()}")
+          {:error, :chats_unavailable}
+      end
+    else
+      {:cleared, 0}
+    end
+  rescue
+    exception ->
+      Logger.warning(
+        "ticket queue chat clearing failed: #{Exception.format_banner(:error, exception) |> short()}"
+      )
+
+      {:error, :chats_unavailable}
+  end
+
+  defp clear_one(client, %{"entry_id" => entry, "chat_id" => chat_id, "owner" => owner} = row)
+       when is_binary(entry) and is_binary(chat_id) and is_binary(owner) do
+    if Regex.match?(~r/\A[0-9a-f]{12}\z/, entry) and Regex.match?(@hex32, chat_id) do
+      outcome = archive_listed(owner, chat_id, row["ticket_key"])
+      _ = client.ticket_queue_chat_cleared(entry, chat_id, outcome)
+      Logger.info("ticket queue chat #{outcome} ticket=#{row["ticket_key"]}")
+      outcome
+    else
+      "skipped"
+    end
+  end
+
+  defp clear_one(_client, _row), do: "skipped"
+
+  defp archive_listed(owner, chat_id, key) do
+    with true <- is_binary(key) and Regex.match?(@ticket_key, key),
+         {:ok, %{"status" => "active"} = user} <- Accounts.get_user(owner),
+         user = ItsmBackend.Auth.public_user(user),
+         {:ok, chat} <- Chats.get_authorized(user, chat_id),
+         true <- chat["user_id"] == owner and chat["title"] == "Ticket #{key} (auto-work)",
+         {:ok, _archived} <- Chats.archive(user, chat_id) do
+      "cleared"
+    else
+      {:error, :not_found} -> "gone"
+      _ -> "refused"
+    end
   end
 
   defp short(text), do: String.slice(text, 0, 200)
