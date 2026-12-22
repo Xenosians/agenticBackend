@@ -462,6 +462,33 @@ defmodule ItsmBackend.AIClient.HTTP do
   def assets_overview(owner, filters), do: work_overview("assets", owner, filters)
 
   @impl true
+  def run_graph, do: run_graph_get("/internal/v1/run-graph", [])
+
+  @impl true
+  def run_graph_traces(owner, filters),
+    do:
+      run_graph_get(
+        "/internal/v1/run-graph/traces",
+        Map.to_list(Map.put(filters, "owner", owner))
+      )
+
+  defp run_graph_get(path, params) do
+    config = RuntimeConfig.ai_service!()
+
+    case Transport.get(
+           "#{config.base_url}#{path}",
+           headers: [{"x-internal-token", RuntimeConfig.internal_job_token!()}],
+           params: params,
+           receive_timeout: config.health_timeout_ms,
+           retry: false
+         ) do
+      {:ok, %{status: status, body: body}} when status in 200..299 -> {:ok, body}
+      {:ok, %{status: status, body: body}} -> {:error, {:ai_service_error, status, body}}
+      {:error, reason} -> {:error, {:request_failed, reason}}
+    end
+  end
+
+  @impl true
   def ticket_work_plan(owner, key) do
     config = RuntimeConfig.ai_service!()
 

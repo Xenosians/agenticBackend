@@ -137,6 +137,13 @@ defmodule ItsmBackend.AIClient do
               {:ok, map()}
               | {:error, term()}
 
+  # The run graph (owner, 22 Dec 2026): the static pipeline graph, and the
+  # signed-in account's own traces of what each step did (names, counts,
+  # durations, statuses; never request text). Read-only.
+  @callback run_graph() :: {:ok, map()} | {:error, term()}
+  @callback run_graph_traces(owner :: String.t(), filters :: map()) ::
+              {:ok, map()} | {:error, term()}
+
   # Asks the AI to prepare one governed guest action for the authenticated
   # owner; it returns a pending approval, never a result. The proposal names
   # the exact guest (or none, for a guest the change creates) and the change's
@@ -222,7 +229,9 @@ defmodule ItsmBackend.AIClient do
                       tailnet_overview: 1,
                       tickets_overview: 2,
                       assets_overview: 2,
-                      ticket_work_plan: 2
+                      ticket_work_plan: 2,
+                      run_graph: 0,
+                      run_graph_traces: 2
 
   @doc "Asks the AI to stop a cancelled attempt, when the client supports it."
   @spec stop_job(module(), String.t(), pos_integer()) :: {:ok, map()} | {:error, term()}
